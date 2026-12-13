@@ -1,0 +1,155 @@
+package com.equitosfx.doodlenight;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.TextView;
+
+import java.io.IOException;
+import java.io.InputStream;
+
+/**
+ * Starts the local game server and shows the TV screen (a web page served by that server)
+ * full-screen. Phones on the same Wi-Fi connect to the same server.
+ */
+public class MainActivity extends Activity {
+
+    private static final String TAG = "DoodleNight";
+    private static final int PORT = 8080;
+
+    private GameServer server;
+    private WebView web;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_FULLSCREEN);
+
+        server = new GameServer(path -> {
+            try {
+                return getAssets().open("web/" + path);
+            } catch (IOException e) {
+                return null;
+            }
+        }, msg -> Log.d(TAG, msg));
+
+        int port;
+        try {
+            port = server.start(PORT);
+        } catch (IOException e) {
+            showError("Doodle Night couldn't start its game server.\n\n" + e.getMessage());
+            return;
+        }
+
+        web = new WebView(this);
+        web.setBackgroundColor(Color.parseColor("#2a1b6b"));
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        web.setWebChromeClient(new WebChromeClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return false; // keep everything inside the app
+            }
+        });
+        web.addJavascriptInterface(new Bridge(), "AndroidTV");
+        web.setFocusable(true);
+        web.setFocusableInTouchMode(true);
+        setContentView(web);
+        web.requestFocus();
+        web.loadUrl("http://127.0.0.1:" + port + "/tv/");
+        hideSystemUi();
+    }
+
+    private void showError(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(24);
+        tv.setTextColor(Color.WHITE);
+        tv.setBackgroundColor(Color.parseColor("#2a1b6b"));
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(80, 80, 80, 80);
+        setContentView(tv);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void hideSystemUi() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemUi();
+    }
+
+    /** The remote's Back button opens the page's "Leave Doodle Night?" dialog instead of quitting. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && web != null) {
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                web.evaluateJavascript("window.tvBack ? tvBack() : false", value -> {
+                    if (!"true".equals(value)) finish();
+                });
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) web.onResume();
+    }
+
+    @Override
+    protected void onPause() {
+        if (web != null) web.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null) {
+            web.destroy();
+            web = null;
+        }
+        if (server != null) server.stop();
+        super.onDestroy();
+    }
+
+    /** Called from the TV page. */
+    private final class Bridge {
+        @JavascriptInterface
+        public void exit() {
+            runOnUiThread(MainActivity.this::finish);
+        }
+    }
+}

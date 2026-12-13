@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doodle Night</title>
+<link rel="stylesheet" href="/tv/tv.css">
+</head>
+<body>
+<div id="stage">
+  <div class="bg-doodles" aria-hidden="true"></div>
+
+  <!-- Lobby -->
+  <section id="lobby" class="screen">
+    <div class="lobby-left">
+      <div class="logo"><span class="l1">Doodle</span><span class="l2">Night</span></div>
+      <div class="qr-card">
+        <div class="qr-title">Scan to join</div>
+        <div id="qr"></div>
+        <div class="qr-url">or type <b id="url">…</b></div>
+      </div>
+      <div class="hint" id="netHint">Phone won't connect? Make sure it's on the same Wi-Fi as the TV, not guest Wi-Fi or mobile data.</div>
+    </div>
+    <div class="lobby-right">
+      <div class="lobby-head">
+        <h2>Players <span id="playerCount">0/10</span></h2>
+      </div>
+      <div id="slots" class="slots"></div>
+      <div id="lobbyStatus" class="lobby-status">Waiting for players to join…</div>
+    </div>
+  </section>
+
+  <!-- Game -->
+  <section id="game" class="screen hidden">
+    <aside class="side left">
+      <div class="panel-title">Players</div>
+      <div id="scoreList" class="score-list"></div>
+    </aside>
+    <main class="centre">
+      <div class="topbar">
+        <div id="drawerTag" class="drawer-tag"></div>
+        <div id="wordBlanks" class="word-blanks"></div>
+        <div class="timer" id="timer">
+          <svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="44"/><circle id="timerArc" class="arc" cx="50" cy="50" r="44"/></svg>
+          <span id="timerText">75</span>
+        </div>
+      </div>
+      <div class="canvas-card"><canvas id="drawing"></canvas></div>
+    </main>
+    <aside class="side right">
+      <div class="panel-title">Guesses</div>
+      <div id="feed" class="feed"><div class="feed-empty">Typed guesses will show up here in the next build.</div></div>
+    </aside>
+  </section>
+
+  <!-- Big announcement overlay -->
+  <div id="announce" class="announce hidden">
+    <div class="announce-card">
+      <div id="announceAvatar"></div>
+      <div id="announceText" class="announce-text"></div>
+      <div id="announceSub" class="announce-sub"></div>
+    </div>
+  </div>
+
+  <div id="pausedOverlay" class="paused hidden"><div>Paused</div><small>The host can resume from their phone</small></div>
+
+  <div id="toasts" class="toasts"></div>
+
+  <div id="exitDialog" class="dialog hidden">
+    <div class="dialog-card">
+      <div class="dialog-title">Leave Doodle Night?</div>
+      <div class="dialog-buttons">
+        <button class="tvbtn" data-act="stay">Keep playing</button>
+        <button class="tvbtn" data-act="exit">Exit</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="build-tag">Phase 1 test build</div>
+</div>
+<script src="/lib/qrcode.js"></script>
+<script src="/shared.js"></script>
+<script src="/tv/tv.js"></script>
+</body>
+</html>

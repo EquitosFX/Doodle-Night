@@ -1,0 +1,294 @@
+/* Doodle Night: code shared by the TV screen and the phone controller. */
+(function (global) {
+  'use strict';
+
+  // Logical drawing size. Phones and the TV both draw in these units, then scale to their screens.
+  var CANVAS_W = 800, CANVAS_H = 1000;
+
+  var PLAYER_COLOURS = [
+    '#ff5d73', '#ff9f1c', '#ffd23f', '#7bd94f', '#2ec4b6', '#3fa7ff',
+    '#6c63ff', '#b46cff', '#ff6fd8', '#a0673c', '#8d99ae', '#ff7a45'
+  ];
+
+  var INK_COLOURS = [
+    '#1d1d1f', '#e63946', '#ff8a00', '#ffd60a', '#2bb24c',
+    '#38b6ff', '#2f4fd8', '#8e44ad', '#ff6fae', '#8b5a2b'
+  ];
+  var ERASER = '#ffffff';
+  var BRUSH_SIZES = [7, 16, 34];
+  var FACE_COUNT = 8;
+
+  function shade(hex, amt) {
+    var n = parseInt(hex.slice(1), 16);
+    var r = Math.max(0, Math.min(255, (n >> 16) + amt));
+    var g = Math.max(0, Math.min(255, ((n >> 8) & 255) + amt));
+    var b = Math.max(0, Math.min(255, (n & 255) + amt));
+    return '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
+  }
+
+  // A round doodle character in the player's colour with one of eight faces.
+  function avatarSVG(colour, face, size) {
+    colour = colour || PLAYER_COLOURS[0];
+    face = ((face | 0) % FACE_COUNT + FACE_COUNT) % FACE_COUNT;
+    var dark = shade(colour, -70);
+    var ink = '#22223b';
+    var eyes = '', mouth = '', extra = '';
+    var eyeL = 'cx="38" cy="45"', eyeR = 'cx="62" cy="45"';
+    switch (face) {
+      case 0: // happy
+        eyes = '<circle ' + eyeL + ' r="5" fill="' + ink + '"/><circle ' + eyeR + ' r="5" fill="' + ink + '"/>';
+        mouth = '<path d="M36 60 Q50 74 64 60" stroke="' + ink + '" stroke-width="5" fill="none" stroke-linecap="round"/>';
+        break;
+      case 1: // big eyes, open mouth
+        eyes = '<circle ' + eyeL + ' r="9" fill="#fff"/><circle ' + eyeR + ' r="9" fill="#fff"/>' +
+          '<circle cx="40" cy="46" r="4.5" fill="' + ink + '"/><circle cx="64" cy="46" r="4.5" fill="' + ink + '"/>';
+        mouth = '<ellipse cx="50" cy="66" rx="8" ry="7" fill="' + ink + '"/><ellipse cx="50" cy="69" rx="5" ry="3" fill="#ff8fa3"/>';
+        break;
+      case 2: // wink grin
+        eyes = '<path d="M31 46 Q38 40 45 46" stroke="' + ink + '" stroke-width="5" fill="none" stroke-linecap="round"/>' +
+          '<circle ' + eyeR + ' r="5" fill="' + ink + '"/>';
+        mouth = '<path d="M34 59 Q50 78 66 59 Z" fill="' + ink + '"/><path d="M40 62 Q50 67 60 62" stroke="#fff" stroke-width="3" fill="none"/>';
+        break;
+      case 3: // shades
+        eyes = '<rect x="27" y="38" width="20" height="13" rx="5" fill="' + ink + '"/><rect x="53" y="38" width="20" height="13" rx="5" fill="' + ink + '"/>' +
+          '<rect x="45" y="41" width="10" height="3" fill="' + ink + '"/>';
+        mouth = '<path d="M40 63 Q52 70 62 61" stroke="' + ink + '" stroke-width="5" fill="none" stroke-linecap="round"/>';
+        break;
+      case 4: // sleepy
+        eyes = '<path d="M31 46 Q38 51 45 46" stroke="' + ink + '" stroke-width="5" fill="none" stroke-linecap="round"/>' +
+          '<path d="M55 46 Q62 51 69 46" stroke="' + ink + '" stroke-width="5" fill="none" stroke-linecap="round"/>';
+        mouth = '<circle cx="50" cy="65" r="4.5" fill="' + ink + '"/>';
+        extra = '<text x="71" y="30" font-size="16" font-weight="700" fill="' + ink + '" font-family="Fredoka,sans-serif">z</text>';
+        break;
+      case 5: // tongue out
+        eyes = '<circle ' + eyeL + ' r="5" fill="' + ink + '"/><circle ' + eyeR + ' r="5" fill="' + ink + '"/>';
+        mouth = '<path d="M36 60 L64 60" stroke="' + ink + '" stroke-width="5" stroke-linecap="round"/>' +
+          '<path d="M44 61 Q44 74 51 74 Q58 74 58 61 Z" fill="#ff6b81"/>';
+        break;
+      case 6: // surprised
+        eyes = '<circle ' + eyeL + ' r="6" fill="#fff" stroke="' + ink + '" stroke-width="3"/><circle ' + eyeR + ' r="6" fill="#fff" stroke="' + ink + '" stroke-width="3"/>' +
+          '<circle ' + eyeL + ' r="2.5" fill="' + ink + '"/><circle ' + eyeR + ' r="2.5" fill="' + ink + '"/>';
+        mouth = '<ellipse cx="50" cy="66" rx="5" ry="7" fill="' + ink + '"/>';
+        extra = '<path d="M30 33 L44 36 M56 36 L70 33" stroke="' + ink + '" stroke-width="4" stroke-linecap="round"/>';
+        break;
+      case 7: // cheeky
+        eyes = '<circle ' + eyeL + ' r="5" fill="' + ink + '"/><circle ' + eyeR + ' r="5" fill="' + ink + '"/>' +
+          '<circle cx="31" cy="58" r="6" fill="#ff8fa3" opacity=".75"/><circle cx="69" cy="58" r="6" fill="#ff8fa3" opacity=".75"/>';
+        mouth = '<path d="M41 61 Q45 67 50 61 Q55 67 59 61" stroke="' + ink + '" stroke-width="4.5" fill="none" stroke-linecap="round"/>';
+        break;
+    }
+    return '<svg class="avatar" viewBox="0 0 100 100" width="' + size + '" height="' + size + '" xmlns="http://www.w3.org/2000/svg">' +
+      '<ellipse cx="50" cy="93" rx="30" ry="5" fill="rgba(0,0,0,.18)"/>' +
+      '<path d="M50 8 C78 8 92 26 92 52 C92 76 74 90 50 90 C26 90 8 76 8 52 C8 26 22 8 50 8 Z" fill="' + colour + '" stroke="' + dark + '" stroke-width="5"/>' +
+      '<path d="M26 26 Q34 17 46 16" stroke="rgba(255,255,255,.55)" stroke-width="6" fill="none" stroke-linecap="round"/>' +
+      eyes + mouth + extra + '</svg>';
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  /* ---------- Drawing surface ----------
+   * Draws a list of operations in logical units onto a canvas of any pixel size.
+   * Ops: {k:'s', id, c, w, p:[x,y,x,y,...]} stroke, {k:'f', x, y, c} fill, {k:'c'} clear.
+   */
+  function Surface(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d', { willReadFrequently: true });
+    this.scale = 1;
+    this.ops = [];
+    this.live = {}; // stroke id -> {op, drawn}
+  }
+
+  Surface.prototype.setPixelSize = function (pw, ph) {
+    pw = Math.max(1, Math.round(pw)); ph = Math.max(1, Math.round(ph));
+    if (this.canvas.width !== pw || this.canvas.height !== ph) {
+      this.canvas.width = pw; this.canvas.height = ph;
+    }
+    this.scale = pw / CANVAS_W;
+    this.redraw();
+  };
+
+  Surface.prototype._blank = function () {
+    var ctx = this.ctx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+  };
+
+  Surface.prototype._style = function (op) {
+    var ctx = this.ctx, s = this.scale;
+    ctx.setTransform(s, 0, 0, s, 0, 0);
+    ctx.strokeStyle = op.c; ctx.fillStyle = op.c;
+    ctx.lineWidth = op.w; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  };
+
+  // Draws stroke points from index `from` (exclusive of what's already drawn) up to `to`.
+  Surface.prototype._strokeRange = function (op, from, to, finish) {
+    var p = op.p, n = p.length / 2, ctx = this.ctx;
+    if (n === 0) return;
+    this._style(op);
+    if (from === 0) {
+      ctx.beginPath(); ctx.arc(p[0], p[1], op.w / 2, 0, Math.PI * 2); ctx.fill();
+      from = 1;
+    }
+    if (to > from) {
+      ctx.beginPath();
+      for (var i = from; i < to; i++) {
+        var x0 = p[(i - 1) * 2], y0 = p[(i - 1) * 2 + 1], x1 = p[i * 2], y1 = p[i * 2 + 1];
+        var sx, sy;
+        if (i === 1) { sx = x0; sy = y0; } else { sx = (p[(i - 2) * 2] + x0) / 2; sy = (p[(i - 2) * 2 + 1] + y0) / 2; }
+        var mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+        ctx.moveTo(sx, sy); ctx.quadraticCurveTo(x0, y0, mx, my);
+      }
+      ctx.stroke();
+    }
+    if (finish && n > 1) {
+      var lx = p[(n - 1) * 2], ly = p[(n - 1) * 2 + 1];
+      var px = (p[(n - 2) * 2] + lx) / 2, py = (p[(n - 2) * 2 + 1] + ly) / 2;
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(lx, ly); ctx.stroke();
+    }
+  };
+
+  Surface.prototype._drawOp = function (op) {
+    if (op.k === 's') this._strokeRange(op, 0, op.p.length / 2, true);
+    else if (op.k === 'f') this._fill(op);
+    else if (op.k === 'c') this._blank();
+  };
+
+  Surface.prototype.redraw = function () {
+    this._blank();
+    for (var i = 0; i < this.ops.length; i++) this._drawOp(this.ops[i]);
+    // Strokes still being drawn are already in ops; reset their progress markers.
+    for (var id in this.live) this.live[id].drawn = this.live[id].op.p.length / 2;
+  };
+
+  Surface.prototype.setOps = function (ops) {
+    this.ops = ops ? ops.slice() : [];
+    this.live = {};
+    this.redraw();
+  };
+
+  Surface.prototype.startStroke = function (id, colour, width, pts) {
+    var op = { k: 's', id: id, c: colour, w: width, p: (pts || []).slice() };
+    this.ops.push(op);
+    this.live[id] = { op: op, drawn: 0 };
+    this._strokeRange(op, 0, op.p.length / 2, false);
+    this.live[id].drawn = op.p.length / 2;
+    return op;
+  };
+
+  Surface.prototype.addPoints = function (id, pts) {
+    var s = this.live[id];
+    if (!s) return;
+    for (var i = 0; i < pts.length; i++) s.op.p.push(pts[i]);
+    var n = s.op.p.length / 2;
+    this._strokeRange(s.op, s.drawn, n, false);
+    s.drawn = n;
+  };
+
+  Surface.prototype.endStroke = function (id) {
+    var s = this.live[id];
+    if (!s) return;
+    var n = s.op.p.length / 2;
+    if (n > 1) {
+      // Draw only the tail segment.
+      var op = s.op, p = op.p, ctx = this.ctx;
+      this._style(op);
+      var lx = p[(n - 1) * 2], ly = p[(n - 1) * 2 + 1];
+      var px = (p[(n - 2) * 2] + lx) / 2, py = (p[(n - 2) * 2 + 1] + ly) / 2;
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(lx, ly); ctx.stroke();
+    }
+    delete this.live[id];
+  };
+
+  Surface.prototype.fill = function (x, y, colour) {
+    var op = { k: 'f', x: x, y: y, c: colour };
+    this.ops.push(op);
+    this._fill(op);
+    return op;
+  };
+
+  Surface.prototype.clear = function () {
+    this.ops.push({ k: 'c' });
+    this.live = {};
+    this._blank();
+  };
+
+  Surface.prototype.undo = function () {
+    // Undo the last finished operation (ignore a stroke still in progress).
+    for (var i = this.ops.length - 1; i >= 0; i--) {
+      var op = this.ops[i];
+      if (op.k === 's' && this.live[op.id]) continue;
+      this.ops.splice(i, 1);
+      this.redraw();
+      return true;
+    }
+    return false;
+  };
+
+  // Scanline flood fill with a colour tolerance, then grows one pixel to cover anti-aliased edges.
+  Surface.prototype._fill = function (op) {
+    var W = this.canvas.width, H = this.canvas.height;
+    var sx = Math.floor(op.x * this.scale), sy = Math.floor(op.y * this.scale);
+    if (sx < 0 || sy < 0 || sx >= W || sy >= H) return;
+    var ctx = this.ctx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    var img = ctx.getImageData(0, 0, W, H);
+    var d = img.data;
+    var n = parseInt(op.c.slice(1), 16);
+    var fr = n >> 16, fg = (n >> 8) & 255, fb = n & 255;
+    var si = (sy * W + sx) * 4;
+    var tr = d[si], tg = d[si + 1], tb = d[si + 2];
+    if (Math.abs(tr - fr) + Math.abs(tg - fg) + Math.abs(tb - fb) < 6) return;
+    var TOL = 110;
+    var mask = new Uint8Array(W * H);
+    function match(i) {
+      var j = i * 4;
+      return Math.abs(d[j] - tr) + Math.abs(d[j + 1] - tg) + Math.abs(d[j + 2] - tb) <= TOL;
+    }
+    var stack = [sx, sy];
+    while (stack.length) {
+      var y = stack.pop(), x = stack.pop();
+      var i = y * W + x;
+      while (x >= 0 && !mask[i] && match(i)) { x--; i--; }
+      x++; i++;
+      var up = false, down = false;
+      while (x < W && !mask[i] && match(i)) {
+        mask[i] = 1;
+        if (y > 0) {
+          var iu = i - W;
+          if (!mask[iu] && match(iu)) { if (!up) { stack.push(x, y - 1); up = true; } } else up = false;
+        }
+        if (y < H - 1) {
+          var idn = i + W;
+          if (!mask[idn] && match(idn)) { if (!down) { stack.push(x, y + 1); down = true; } } else down = false;
+        }
+        x++; i++;
+      }
+    }
+    // Paint, growing by one pixel.
+    for (var yy = 0; yy < H; yy++) {
+      var row = yy * W;
+      for (var xx = 0; xx < W; xx++) {
+        var k = row + xx;
+        if (mask[k] || (xx > 0 && mask[k - 1]) || (xx < W - 1 && mask[k + 1]) ||
+            (yy > 0 && mask[k - W]) || (yy < H - 1 && mask[k + W])) {
+          var q = k * 4;
+          d[q] = fr; d[q + 1] = fg; d[q + 2] = fb; d[q + 3] = 255;
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  };
+
+  global.DN = {
+    CANVAS_W: CANVAS_W, CANVAS_H: CANVAS_H,
+    PLAYER_COLOURS: PLAYER_COLOURS, INK_COLOURS: INK_COLOURS, ERASER: ERASER,
+    BRUSH_SIZES: BRUSH_SIZES, FACE_COUNT: FACE_COUNT,
+    avatarSVG: avatarSVG, escapeHtml: escapeHtml, shade: shade,
+    Surface: Surface
+  };
+})(window);

@@ -45,13 +45,24 @@
           <span id="timerText">75</span>
         </div>
       </div>
-      <div class="canvas-card"><canvas id="drawing"></canvas></div>
+      <div class="canvas-card"><canvas id="drawing"></canvas><div id="loves" class="loves hidden"></div></div>
     </main>
     <aside class="side right">
       <div class="panel-title">Guesses</div>
       <div id="feed" class="feed"><div class="feed-empty">Typed guesses will show up here in the next build.</div></div>
     </aside>
   </section>
+
+  <!-- Floating emoji reactions -->
+  <div id="reactions" class="reactions"></div>
+
+  <!-- Who's drawing next? -->
+  <div id="roulette" class="roulette hidden">
+    <div class="roulette-title">Who's drawing next?</div>
+    <div class="roulette-window"><div id="rouletteStrip" class="roulette-strip"></div><div class="roulette-frame"></div></div>
+  </div>
+
+  <div id="countdown" class="countdown hidden"></div>
 
   <!-- Big announcement overlay -->
   <div id="announce" class="announce hidden">
@@ -76,10 +87,16 @@
     </div>
   </div>
 
+  <div id="curtain" class="curtain hidden">
+    <div class="panel p1"></div><div class="panel p2"></div><div class="panel p3"></div>
+    <div id="curtainLabel" class="curtain-label"></div>
+  </div>
+
   <div class="build-tag">Phase 1 test build</div>
 </div>
 <script src="/lib/qrcode.js"></script>
 <script src="/shared.js"></script>
+<script src="/tv/fx.js"></script>
 <script src="/tv/tv.js"></script>
 </body>
 </html>

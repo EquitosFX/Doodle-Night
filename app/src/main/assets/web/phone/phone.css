@@ -76,6 +76,7 @@ h1 { font-size: 30px; font-weight: 700; text-align: center; line-height: 1.15; }
 #pad { background: #fff; border-radius: 16px; box-shadow: 0 6px 0 rgba(0,0,0,.25); touch-action: none; display: block; }
 .tools { padding: 8px 2px 6px; }
 .ink-row { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; }
+.ink-row .ink.light { border-color: rgba(0,0,0,.15); }
 .ink { aspect-ratio: 1; border-radius: 50%; border: 3px solid rgba(255,255,255,.9); }
 .ink.sel { border-color: #fff; box-shadow: 0 0 0 3px var(--yellow); transform: scale(1.12); }
 .tool-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
@@ -105,3 +106,28 @@ h1 { font-size: 30px; font-weight: 700; text-align: center; line-height: 1.15; }
 .prow svg { width: 36px; height: 36px; flex: none; }
 .prow button { border: none; background: #fff; color: var(--ink); border-radius: 12px; padding: 8px 10px; font-size: 15px; }
 .prow button.danger { color: #d62850; }
+
+/* Lobby extras */
+.hint { font-size: 15px; opacity: .7; }
+.chip.tappable { cursor: pointer; box-shadow: 0 0 0 2px rgba(255,255,255,.6); }
+.chip.tappable:active { transform: scale(.95); }
+.join-title { font-size: 24px; font-weight: 700; text-align: center; margin-bottom: 6px; }
+.link-btn { display: block; margin: 14px auto 0; background: none; border: none; color: #6b6b80; font-size: 18px; text-decoration: underline; }
+#editBtn { margin-top: 6px; }
+
+/* Intro countdown */
+.count-big { font-size: 140px; font-weight: 700; line-height: 1; color: var(--yellow); -webkit-text-stroke: 8px #6b4fd6; paint-order: stroke fill; text-shadow: 0 8px 0 rgba(0,0,0,.25); }
+.count-big.pop { animation: countPop .55s cubic-bezier(.2,1.6,.4,1); }
+@keyframes countPop { 0% { transform: scale(2.2) rotate(-10deg); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.hero-avatar.spin svg { animation: spinHop .5s ease-in-out infinite; }
+@keyframes spinHop { 50% { transform: translateY(-10px) rotate(8deg) scale(1.05); } }
+
+/* Reactions */
+.react-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: 100%; max-width: 380px; margin-top: 16px; }
+.react-btn { font-size: 46px; line-height: 1; padding: 14px 0; border-radius: 22px; border: none; background: rgba(255,255,255,.16); box-shadow: 0 5px 0 rgba(0,0,0,.2); }
+.react-btn:active { transform: translateY(3px) scale(.95); box-shadow: 0 2px 0 rgba(0,0,0,.2); }
+.react-btn.loved { background: #ff5d8f; }
+.react-btn.pop { animation: rpop .35s cubic-bezier(.2,1.8,.4,1); }
+@keyframes rpop { 0% { transform: scale(1.35); } }
+.flying { position: fixed; font-size: 46px; pointer-events: none; z-index: 40; animation: fly .9s ease-out forwards; }
+@keyframes fly { to { transform: translateY(-260px) scale(1.4); opacity: 0; } }

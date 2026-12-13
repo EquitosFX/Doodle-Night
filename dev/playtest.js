@@ -66,11 +66,44 @@ const errors = [];
   await b.p.screenshot({ path: OUT + '/05-phone-guest-lobby.png' });
   console.log('colour 0 disabled for 3rd phone:', takenDisabled, '| duplicate msg:', dupMsg);
 
-  // Host starts.
+  // Host passes the crown to Sam from the lobby, Sam passes it back.
+  await a.p.click('#lobbyPlayers .chip.tappable[data-pid="2"]');
+  await a.p.screenshot({ path: OUT + '/05b-phone-player-sheet.png' });
+  await a.p.click('.sheet-btn[data-a="makeHost"]');
+  await sleep(300);
+  await tv.screenshot({ path: OUT + '/05c-tv-crown-moved.png' });
+  const samHost = await b.p.textContent('#lobbyTitle');
+  console.log('Sam after handover:', samHost);
+  await b.p.click('#lobbyPlayers .chip.tappable[data-pid="1"]');
+  await b.p.click('.sheet-btn[data-a="makeHost"]');
+  await a.p.waitForSelector('#startBtn:not(.hidden)', { timeout: 3000 });
+
+  // Ella edits her player: a taken name is refused, then a new name and face.
+  await c.p.click('#editBtn');
+  await c.p.fill('#nameInput', 'connor');
+  await c.p.click('#joinBtn');
+  await c.p.waitForSelector('#joinError:not(.hidden)', { timeout: 3000 });
+  console.log('edit clash msg:', await c.p.textContent('#joinError'));
+  await c.p.fill('#nameInput', 'Ella B');
+  await c.p.click('#facePick .face[data-i="2"]');
+  await c.p.click('#joinBtn');
+  await c.p.waitForSelector('#scrLobby:not(.hidden)', { timeout: 3000 });
+  await sleep(500);
+  await tv.screenshot({ path: OUT + '/05d-tv-after-edit.png' });
+
+  // Host starts: curtain, roulette, reveal, countdown.
   await a.p.click('#startBtn');
-  await sleep(800);
-  await tv.screenshot({ path: OUT + '/06-tv-intro.png' });
+  await sleep(700);
+  await tv.screenshot({ path: OUT + '/06a-tv-curtain.png' });
+  await sleep(2200);
+  await tv.screenshot({ path: OUT + '/06b-tv-roulette.png' });
+  await b.p.screenshot({ path: OUT + '/06c-phone-roulette.png' });
+  await sleep(2300);
+  await tv.screenshot({ path: OUT + '/06d-tv-reveal.png' });
   await a.p.screenshot({ path: OUT + '/07-phone-drawer-intro.png' });
+  await sleep(1300);
+  await tv.screenshot({ path: OUT + '/06e-tv-countdown.png' });
+  await b.p.screenshot({ path: OUT + '/06f-phone-countdown.png' });
   await a.p.waitForSelector('#scrDraw:not(.hidden)', { timeout: 6000 });
   await sleep(300);
 
@@ -115,6 +148,11 @@ const errors = [];
   await a.p.mouse.click(...P(0.3, 0.7));
   await sleep(500);
 
+  // Watchers react: hearts from both, plus a few others.
+  for (const [ph, idx] of [[b, 0], [c, 1], [b, 5], [c, 0], [b, 4], [c, 2]]) { await ph.p.click('#reactBar .react-btn[data-i="' + idx + '"]'); await sleep(320); }
+  await sleep(500);
+  await tv.screenshot({ path: OUT + '/09b-tv-reactions.png' });
+  console.log('loves on TV:', await tv.textContent('#loves'));
   await a.p.screenshot({ path: OUT + '/08-phone-drawing.png' });
   await tv.screenshot({ path: OUT + '/09-tv-drawing.png' });
   await b.p.screenshot({ path: OUT + '/10-phone-watching.png' });
@@ -152,13 +190,15 @@ const errors = [];
   await sleep(1000);
   await tv.screenshot({ path: OUT + '/15-tv-turn-end.png' });
   await b.p.screenshot({ path: OUT + '/16-phone-next-up.png' });
-  await sleep(4500);
-  await b.p.waitForSelector('#scrDraw:not(.hidden)', { timeout: 6000 });
+  await b.p.waitForSelector('#scrDraw:not(.hidden)', { timeout: 16000 });
   const samCanvasEmpty = await b.p.evaluate(() => window.document.getElementById('pad').width > 0);
   console.log('Sam is drawing now:', samCanvasEmpty);
 
   // Host removes Ella.
   await a2.click('#menuBtn');
+  await a2.click('.sheet-btn[data-a="sound"]');
+  await sleep(300);
+  console.log('TV sound after toggle:', await tv.evaluate(() => window.__dn.settings.sound));
   await a2.click('.prow button.danger >> nth=1');
   await sleep(600);
   await c.p.screenshot({ path: OUT + '/17-phone-removed.png' });

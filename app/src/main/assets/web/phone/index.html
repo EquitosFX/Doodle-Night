@@ -28,6 +28,7 @@
   <div class="scroll">
     <div class="logo small"><span class="l1">Doodle</span><span class="l2">Night</span></div>
     <div class="card">
+      <div id="joinTitle" class="join-title hidden">Change your player</div>
       <label class="lbl" for="nameInput">Your name</label>
       <input id="nameInput" maxlength="12" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="e.g. Connor" enterkeyhint="done">
       <div class="lbl">Pick a colour</div>
@@ -36,6 +37,7 @@
       <div id="facePick" class="face-pick"></div>
       <div id="joinError" class="error hidden"></div>
       <button id="joinBtn" class="big-btn">Join game</button>
+      <button id="cancelEditBtn" class="link-btn hidden">Cancel</button>
     </div>
   </div>
 </section>
@@ -47,6 +49,8 @@
     <h1 id="lobbyTitle"></h1>
     <p id="lobbyText" class="soft"></p>
     <button id="startBtn" class="big-btn hidden">Start game</button>
+    <button id="editBtn" class="small-btn">✏️ Change name or look</button>
+    <p id="lobbyHint" class="soft hint hidden">Tap a player to pass the crown or remove them</p>
     <div id="lobbyPlayers" class="chips"></div>
   </div>
 </section>
@@ -56,8 +60,10 @@
   <div class="scroll centre-col">
     <div id="waitTimer" class="timer-pill hidden"></div>
     <div id="waitAvatar" class="hero-avatar"></div>
+    <div id="countBig" class="count-big hidden"></div>
     <h1 id="waitTitle"></h1>
     <p id="waitText" class="soft"></p>
+    <div id="reactBar" class="react-bar hidden"></div>
   </div>
 </section>
 

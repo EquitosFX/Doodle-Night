@@ -14,7 +14,13 @@
     '#1d1d1f', '#e63946', '#ff8a00', '#ffd60a', '#2bb24c',
     '#38b6ff', '#2f4fd8', '#8e44ad', '#ff6fae', '#8b5a2b'
   ];
+  // Second palette row: light/dark shades and skin tones.
+  var INK_EXTRA = [
+    '#ffffff', '#c7c7cc', '#6e6e73', '#f7d1b5', '#c68642',
+    '#ffb3c1', '#a8e6a3', '#1b6b3a', '#1a2b6b', '#c9b6ff'
+  ];
   var ERASER = '#ffffff';
+  var REACTIONS = ['\u2764\ufe0f', '\ud83d\ude02', '\ud83d\ude2e', '\ud83e\udd14', '\ud83d\udc4f', '\ud83d\udd25'];
   var BRUSH_SIZES = [7, 16, 34];
   var FACE_COUNT = 8;
 
@@ -286,7 +292,7 @@
 
   global.DN = {
     CANVAS_W: CANVAS_W, CANVAS_H: CANVAS_H,
-    PLAYER_COLOURS: PLAYER_COLOURS, INK_COLOURS: INK_COLOURS, ERASER: ERASER,
+    PLAYER_COLOURS: PLAYER_COLOURS, INK_COLOURS: INK_COLOURS, INK_EXTRA: INK_EXTRA, ERASER: ERASER, REACTIONS: REACTIONS,
     BRUSH_SIZES: BRUSH_SIZES, FACE_COUNT: FACE_COUNT,
     avatarSVG: avatarSVG, escapeHtml: escapeHtml, shade: shade,
     Surface: Surface

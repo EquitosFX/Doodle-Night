@@ -71,7 +71,14 @@
     crown() { tone(1319, 0.3, { type: 'sine', vol: 0.25 }); tone(1760, 0.45, { delay: 0.12, type: 'sine', vol: 0.22 }); },
     fanfare() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i === 5 ? 0.6 : 0.16, { delay: i * 0.12, type: 'triangle', vol: 0.3 })); },
     pause() { tone(440, 0.15, { type: 'triangle', vol: 0.25 }); tone(330, 0.2, { delay: 0.12, type: 'triangle', vol: 0.25 }); },
-    nav() { tone(900, 0.04, { type: 'sine', vol: 0.12 }); }
+    nav() { tone(900, 0.04, { type: 'sine', vol: 0.12 }); },
+    correct() { [784, 988, 1319].forEach((f, i) => tone(f, 0.16, { delay: i * 0.07, type: 'triangle', vol: 0.3 })); },
+    wrong() { tone(330, 0.07, { type: 'sine', vol: 0.08 }); },
+    hint() { [1568, 2093, 2637].forEach((f, i) => tone(f, 0.12, { delay: i * 0.05, type: 'sine', vol: 0.12 })); },
+    roundStart() { tone(392, 0.18, { type: 'triangle', vol: 0.3 }); tone(523, 0.18, { delay: 0.16, type: 'triangle', vol: 0.3 }); tone(784, 0.5, { delay: 0.32, type: 'triangle', vol: 0.32 }); noise(0.5, { from: 600, to: 5000, vol: 0.12, delay: 0.3 }); },
+    allGuessed() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.2, { delay: i * 0.08, type: 'triangle', vol: 0.3 })); },
+    pick() { tone(1200, 0.06, { type: 'triangle', vol: 0.2 }); tone(1600, 0.1, { delay: 0.05, type: 'triangle', vol: 0.18 }); },
+    tally() { tone(1400 + Math.random() * 300, 0.05, { type: 'square', vol: 0.05 }); }
   };
 
   function play(name) { try { if (SFX[name]) SFX[name](); } catch (e) { /* audio is optional */ } }

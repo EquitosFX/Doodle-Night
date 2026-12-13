@@ -1,8 +1,11 @@
-/* Doodle Night: phone controller. Shows what the TV tells it and sends taps and strokes back. */
+/* Doodle Night: phone controller. Shows what the TV tells it and sends taps, words, guesses and strokes back. */
 (function () {
   'use strict';
 
   const $ = (id) => document.getElementById(id);
+  const esc = DN.escapeHtml;
+  const av = (p, size) => DN.avatarSVG(DN.PLAYER_COLOURS[p.colour], p.face, size);
+  const DIFF_LABEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
 
   /* ---------------- Identity (kept so a dropped phone rejoins as the same player) ---------------- */
   const store = {
@@ -28,7 +31,7 @@
 
   /* ---------------- Connection ---------------- */
   let ws = null, lastRx = 0, retryMs = 400, bound = false, everBound = false, retryTimer = null;
-  let state = null, gone = null; // gone: 'left' | 'kicked'
+  let state = null, stateAt = 0, gone = null;
   let tvSeen = false;
 
   function connect() {
@@ -57,7 +60,6 @@
     retryMs = Math.min(3000, retryMs * 1.6);
   }
 
-  // Heartbeat: the relay answers "hb", so silence for 10s means the link is dead even if the socket hasn't noticed.
   setInterval(() => {
     if (ws && ws.readyState === 1) {
       ws.send('hb');
@@ -70,23 +72,17 @@
     wakeUp();
   });
 
-  function send(obj) {
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
-  }
+  function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 
   let connUiTimer = null;
   function updateConnUi() {
     clearTimeout(connUiTimer);
     if (bound || gone) { $('reconnect').classList.add('hidden'); return; }
-    // Wait a moment before showing anything, so quick blips don't flash a spinner.
     connUiTimer = setTimeout(() => {
       if (bound || gone) return;
-      if (everBound) {
+      if (everBound || !$('scrJoin').classList.contains('hidden')) {
         $('reconnect').classList.remove('hidden');
         $('reconnectText').textContent = tvSeen || ws ? 'Reconnecting to the TV…' : 'Lost the TV. Is Doodle Night still open?';
-      } else if (!$('scrJoin').classList.contains('hidden')) {
-        $('reconnect').classList.remove('hidden');
-        $('reconnectText').textContent = 'Reconnecting…';
       } else {
         $('connText').textContent = ws && ws.readyState === 1 ? 'Waiting for the TV… is Doodle Night open on it?' : 'Connecting to the TV…';
       }
@@ -96,40 +92,28 @@
   /* ---------------- Messages from the TV ---------------- */
   function onMessage(m) {
     switch (m.t) {
-      case 'who':
-        tvSeen = true;
-        send({ t: 'hello', token });
-        break;
+      case 'who': tvSeen = true; send({ t: 'hello', token }); break;
       case 'welcome':
-        if (m.you) {
-          bound = true; everBound = true; gone = null;
-        } else {
-          bound = false;
-          if (!gone) showJoin();
-        }
+        if (m.you) { bound = true; everBound = true; gone = null; }
+        else { bound = false; if (!gone) showJoin(); }
         updateConnUi();
         break;
       case 'joinInfo':
         joinInfo = m;
-        if (!$('scrJoin').classList.contains('hidden')) renderJoin();
+        if (current === 'scrJoin' && !editMode) renderJoin();
         break;
-      case 'joinError':
-        $('joinBtn').disabled = false;
-        showJoinError(m.msg);
-        break;
-      case 'profileOk':
-        editMode = false;
+      case 'joinError': $('joinBtn').disabled = false; showJoinError(m.msg); break;
+      case 'profileOk': editMode = false; render(); break;
+      case 'state': {
+        const prev = state;
+        state = m; stateAt = performance.now();
+        onStateChange(prev, m);
         render();
         break;
-      case 'state':
-        state = m;
-        stateAt = performance.now();
-        render();
-        break;
-      case 'ops':
-        turnId = m.turnId;
-        pad.setOps(m.ops || []);
-        break;
+      }
+      case 'ops': turnId = m.turnId; pad.setOps(m.ops || []); break;
+      case 'guessResult': onGuessResult(m); break;
+      case 'wordsError': showWriteError(m.msg); break;
       case 'kicked':
         bound = false; gone = 'kicked'; state = null;
         showGone('The host removed you from the game');
@@ -138,7 +122,7 @@
   }
 
   /* ---------------- Screens ---------------- */
-  const SCREENS = ['scrConnecting', 'scrJoin', 'scrLobby', 'scrWait', 'scrDraw', 'scrGone'];
+  const SCREENS = ['scrConnecting', 'scrJoin', 'scrLobby', 'scrWrite', 'scrPick', 'scrWait', 'scrDraw', 'scrFinal', 'scrGone'];
   let current = 'scrConnecting';
   function show(id) {
     if (current !== id) {
@@ -146,7 +130,7 @@
       current = id;
       if (id === 'scrDraw') requestAnimationFrame(sizePad);
     }
-    $('bar').classList.toggle('hidden', !(id === 'scrLobby' || id === 'scrWait' || id === 'scrDraw'));
+    $('bar').classList.toggle('hidden', ['scrConnecting', 'scrJoin', 'scrGone'].indexOf(id) >= 0);
   }
 
   function showGone(title) {
@@ -158,9 +142,9 @@
   }
   $('rejoinBtn').addEventListener('click', () => { gone = null; showJoin(); send({ t: 'hello', token }); });
 
-  /* ---------------- Join ---------------- */
-  let joinInfo = { taken: [], full: false, names: [] };
-  let pick = {
+  /* ---------------- Join / edit ---------------- */
+  let joinInfo = { taken: [], full: false };
+  const pick = {
     colour: parseInt(store.get('dn_colour') || '', 10),
     face: parseInt(store.get('dn_face') || '', 10)
   };
@@ -189,9 +173,7 @@
   $('cancelEditBtn').addEventListener('click', () => { editMode = false; render(); });
 
   function renderJoin() {
-    const taken = editMode && state
-      ? state.players.filter((p) => p.pid !== state.you.pid).map((p) => p.colour)
-      : (joinInfo.taken || []);
+    const taken = editMode && state ? state.players.filter((p) => p.pid !== state.you.pid).map((p) => p.colour) : (joinInfo.taken || []);
     if (taken.indexOf(pick.colour) >= 0) {
       const free = DN.PLAYER_COLOURS.findIndex((_, i) => taken.indexOf(i) < 0);
       if (free >= 0) pick.colour = free;
@@ -204,24 +186,17 @@
       '<button class="face' + (i === pick.face ? ' sel' : '') + '" data-i="' + i + '">' + DN.avatarSVG(col, i, 64) + '</button>').join('');
     if (joinInfo.full && !editMode) showJoinError('Sorry, the game is full (10 players).');
   }
-
   $('colourPick').addEventListener('click', (e) => {
     const b = e.target.closest('.swatch');
     if (!b || b.disabled) return;
-    pick.colour = +b.dataset.i;
-    renderJoin();
+    pick.colour = +b.dataset.i; renderJoin();
   });
   $('facePick').addEventListener('click', (e) => {
     const b = e.target.closest('.face');
     if (!b) return;
-    pick.face = +b.dataset.i;
-    renderJoin();
+    pick.face = +b.dataset.i; renderJoin();
   });
-  function showJoinError(msg) {
-    const el = $('joinError');
-    el.textContent = msg;
-    el.classList.toggle('hidden', !msg);
-  }
+  function showJoinError(msg) { const el = $('joinError'); el.textContent = msg; el.classList.toggle('hidden', !msg); }
   function doJoin() {
     const name = $('nameInput').value.replace(/\s+/g, ' ').trim();
     if (!name) { showJoinError('Type your name first.'); $('nameInput').focus(); return; }
@@ -236,113 +211,271 @@
   $('joinBtn').addEventListener('click', doJoin);
   $('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
 
-  /* ---------------- Rendering game state ---------------- */
-  let stateAt = 0;
-  let turnId = null;
-  const av = (p, size) => DN.avatarSVG(DN.PLAYER_COLOURS[p.colour], p.face, size);
-  const esc = DN.escapeHtml;
-
-  function remaining() {
-    if (!state) return 0;
-    if (state.paused) return state.remaining;
-    return Math.max(0, state.remaining - (performance.now() - stateAt));
-  }
-
-  let wasHost = null;
-  function render() {
-    if (!state || !bound || gone) return;
-    const s = state, you = s.you;
+  /* ---------------- State changes that trigger one-off effects ---------------- */
+  let turnId = null, wasHost = null;
+  function onStateChange(prev, s) {
     if (wasHost === false && s.isHost) buzz([60, 40, 60]);
     wasHost = s.isHost;
-    if (s.phase !== 'lobby') editMode = false;
-    if (editMode) { $('me').innerHTML = ''; return; }
-    $('me').innerHTML = av(you, 34) + '<span>' + esc(you.name) + (s.isHost ? ' 👑' : '') + '</span>';
-
     if (s.turnId !== turnId) {
       turnId = s.turnId;
       pad.setOps([]);
       endActiveStroke();
+      myGuesses = [];
+      guessFeedback('', '');
+      $('guessInput').value = '';
+    }
+    if (prev && prev.phase !== s.phase) {
+      if (s.phase === 'pick' && s.isDrawer) buzz([80, 60, 80]);
+      if (s.phase === 'reveal' && s.isDrawer && s.endReason === 'time') buzz(220);
+      if (s.phase === 'writing') writeDraftLoaded = false;
+      if (s.phase === 'drawing' && !s.isDrawer && !s.isAuthor) setTimeout(() => { if (current === 'scrWait') $('guessInput').focus(); }, 300);
+    }
+  }
+
+  /* ---------------- Rendering ---------------- */
+  const remaining = () => {
+    if (!state) return 0;
+    if (state.paused) return state.remaining;
+    return Math.max(0, state.remaining - (performance.now() - stateAt) * (state.speed || 1));
+  };
+
+  function render() {
+    if (!state || !bound || gone) return;
+    const s = state, you = s.you;
+    if (s.phase !== 'lobby') editMode = false;
+    if (editMode) return;
+    $('me').innerHTML = av(you, 34) + '<span>' + esc(you.name) + (s.isHost ? ' 👑' : '') + '</span>';
+    $('barScore').textContent = s.phase === 'lobby' || s.phase === 'writing' ? '' : you.score + ' pts';
+
+    switch (s.phase) {
+      case 'lobby': renderLobby(s); break;
+      case 'writing': renderWriting(s); break;
+      case 'pick': if (s.isDrawer) renderPick(s); else renderWait(s); break;
+      case 'drawing': if (s.isDrawer) renderDraw(s); else renderWait(s); break;
+      case 'final': renderFinal(s); break;
+      default: renderWait(s);
     }
 
-    if (s.phase === 'lobby') {
-      show('scrLobby');
-      $('lobbyAvatar').innerHTML = av(you, 140);
-      const others = s.players.filter((p) => p.connected).length;
-      if (s.isHost) {
-        $('lobbyTitle').textContent = 'You\'re the host!';
-        $('lobbyText').textContent = others >= 2 ? 'Start when everyone\'s in.' : 'Waiting for others to join. You can start a practice round on your own.';
-        $('startBtn').classList.remove('hidden');
-        $('startBtn').textContent = others >= 2 ? 'Start game' : 'Start practice round';
-      } else {
-        const h = s.players.find((p) => p.host);
-        $('lobbyTitle').textContent = 'You\'re in, ' + you.name + '!';
-        $('lobbyText').textContent = 'Look at the TV. Waiting for ' + (h ? h.name : 'the host') + ' to start…';
-        $('startBtn').classList.add('hidden');
-      }
-      const canManage = s.isHost && s.players.length > 1;
-      $('lobbyHint').classList.toggle('hidden', !canManage);
-      $('lobbyPlayers').innerHTML = s.players.map((p) =>
-        '<div class="chip' + (p.connected ? '' : ' off') + (canManage && p.pid !== you.pid ? ' tappable' : '') + '" data-pid="' + p.pid + '">' +
-        av(p, 30) + esc(p.name) + (p.host ? ' 👑' : '') + '</div>').join('');
-    } else if (s.phase === 'drawing' && s.isDrawer) {
-      show('scrDraw');
-      $('scrDraw').classList.toggle('locked', !!s.paused);
-    } else {
-      show('scrWait');
-      const d = s.drawer;
-      let title = '', text = '', who = d || you;
-      if (s.phase === 'intro') {
-        title = ''; text = ''; // filled in by updateIntro()
-      } else if (s.phase === 'drawing') {
-        title = (d ? d.name : 'Someone') + ' is drawing';
-        text = 'Watch the TV and send reactions! Typing guesses comes in the next build.';
-      } else if (s.phase === 'turnEnd') {
-        if (s.isDrawer && s.endReason === 'time' && lastEnd !== s.turnId) { lastEnd = s.turnId; buzz(220); }
-        title = { time: 'Time\'s up!', skipped: 'Turn skipped', hostSkipped: 'Turn skipped', drawerLeft: 'The drawer dropped out' }[s.endReason] || 'Turn over';
-        if (s.nextDrawer) {
-          who = s.nextDrawer;
-          text = s.nextDrawer.pid === you.pid ? 'You\'re up next. Get ready to draw!' : 'Next up: ' + s.nextDrawer.name;
-        } else text = 'That\'s the end of the round.';
-      }
-      if (s.phase !== 'intro') {
-        $('waitAvatar').innerHTML = av(who, 140);
-        $('waitAvatar').classList.remove('spin');
-        $('waitTitle').textContent = title;
-        $('waitText').textContent = text;
-        $('countBig').classList.add('hidden');
-      }
-      $('waitTimer').classList.toggle('hidden', s.phase !== 'drawing');
-      const canReact = (s.phase === 'drawing' || s.phase === 'turnEnd') && !s.isDrawer;
-      $('reactBar').classList.toggle('hidden', !canReact);
-      const heart = $('reactBar').querySelector('[data-i="0"]');
-      if (heart) heart.classList.toggle('loved', !!s.loved);
-    }
-    updateIntro();
-
-    // Paused overlay
-    const showPause = !!s.paused && s.phase !== 'lobby';
+    const showPause = !!s.paused && ['lobby', 'writing', 'final'].indexOf(s.phase) < 0;
     $('pausedOverlay').classList.toggle('hidden', !showPause);
     $('resumeBtn').classList.toggle('hidden', !s.isHost);
     $('pausedText').textContent = s.isHost ? 'Everyone\'s waiting on you.' : 'Waiting for the host to resume.';
-    if (!$('sheet').classList.contains('hidden')) {
-      if (sheetFor != null) { if (!s.isHost || !s.players.some((q) => q.pid === sheetFor)) closeSheet(); }
-      else openSheet(); // refresh menu contents
-    }
+    if (!$('sheet').classList.contains('hidden')) refreshSheet();
     renderTimers();
   }
 
-  /* ---------------- Intro: roulette, "your turn", 3-2-1-GO ---------------- */
-  let lastEnd = null;
+  /* Lobby */
+  function renderLobby(s) {
+    show('scrLobby');
+    const you = s.you;
+    $('lobbyAvatar').innerHTML = av(you, 140);
+    const online = s.players.filter((p) => p.connected).length;
+    if (s.isHost) {
+      $('lobbyTitle').textContent = 'You\'re the host!';
+      $('lobbyText').textContent = online >= 2 ? 'Check the settings, then start when everyone\'s in.' : 'Waiting for others to join. You can start a practice game on your own.';
+      $('startBtn').classList.remove('hidden');
+      $('startBtn').textContent = online >= 2 ? 'Start game' : 'Start practice game';
+    } else {
+      const h = s.players.find((p) => p.host);
+      $('lobbyTitle').textContent = 'You\'re in, ' + you.name + '!';
+      $('lobbyText').textContent = 'Look at the TV. Waiting for ' + (h ? h.name : 'the host') + ' to start…';
+      $('startBtn').classList.add('hidden');
+    }
+    $('settingsBtn').classList.toggle('hidden', !s.isHost);
+    const st = s.settings;
+    $('lobbySettings').innerHTML = '<span>' + st.rounds + ' round' + (st.rounds > 1 ? 's' : '') + '</span><span>' + esc(s.labels.timing) + '</span><span>' +
+      esc(s.labels.wordMode) + (st.wordMode !== 'bank' ? ' · ' + st.wordsEach + ' each' : '') + '</span>';
+    const canManage = s.isHost && s.players.length > 1;
+    $('lobbyHint').classList.toggle('hidden', !canManage);
+    $('lobbyPlayers').innerHTML = s.players.map((p) =>
+      '<div class="chip' + (p.connected ? '' : ' off') + (canManage && p.pid !== you.pid ? ' tappable' : '') + '" data-pid="' + p.pid + '">' +
+      av(p, 30) + esc(p.name) + (p.host ? ' 👑' : '') + '</div>').join('');
+  }
+
+  /* Writing */
+  let writeDraftLoaded = false, writeDraft = [], writeTimer = null;
+  function renderWriting(s) {
+    show('scrWrite');
+    const n = s.wordsEach;
+    if (!writeDraftLoaded || writeDraft.length !== n) {
+      writeDraftLoaded = true;
+      const mine = s.myWords || [];
+      writeDraft = Array.from({ length: n }, (_, i) => mine[i] ? { text: mine[i].text, diff: mine[i].diff } : (writeDraft[i] || { text: '', diff: ['easy', 'medium', 'hard', 'medium', 'easy', 'hard'][i] }));
+      buildWriteList();
+    }
+    $('writeIntro').textContent = 'Write ' + n + ' words or phrases for the others to draw, and say how hard each one is. Keep them secret!';
+    const done = !!s.myWordsDone;
+    $('writeList').classList.toggle('hidden', done);
+    $('writeDoneBtn').classList.toggle('hidden', done);
+    $('writeWaiting').classList.toggle('hidden', !done);
+    if (done) showWriteError('');
+    const online = s.players.filter((p) => p.connected);
+    const ready = online.filter((p) => p.wordsDone).length;
+    $('writeProgress').textContent = ready + ' of ' + online.length + ' players ready. Look at the TV!';
+    $('writeStartBtn').classList.toggle('hidden', !s.isHost || ready === online.length);
+  }
+  function buildWriteList() {
+    $('writeList').innerHTML = writeDraft.map((w, i) =>
+      '<div class="write-row" data-i="' + i + '"><span class="num">' + (i + 1) + '</span>' +
+      '<input class="word-input" maxlength="30" value="' + esc(w.text) + '" placeholder="Word or phrase" autocomplete="off" autocapitalize="none" spellcheck="true" enterkeyhint="next">' +
+      '<div class="diff-pick">' + ['easy', 'medium', 'hard'].map((d) =>
+        '<button class="dp ' + d + (w.diff === d ? ' sel' : '') + '" data-d="' + d + '">' + DIFF_LABEL[d] + '</button>').join('') + '</div></div>').join('');
+  }
+  function saveDraftSoon() {
+    clearTimeout(writeTimer);
+    writeTimer = setTimeout(() => send({ t: 'words', list: writeDraft, done: false }), 700);
+  }
+  $('writeList').addEventListener('input', (e) => {
+    const row = e.target.closest('.write-row');
+    if (!row) return;
+    writeDraft[+row.dataset.i].text = e.target.value;
+    saveDraftSoon();
+  });
+  $('writeList').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const inputs = Array.from(document.querySelectorAll('.word-input'));
+    const i = inputs.indexOf(e.target);
+    if (i >= 0 && i < inputs.length - 1) inputs[i + 1].focus(); else e.target.blur();
+  });
+  $('writeList').addEventListener('click', (e) => {
+    const b = e.target.closest('.dp');
+    if (!b) return;
+    const row = b.closest('.write-row');
+    writeDraft[+row.dataset.i].diff = b.dataset.d;
+    row.querySelectorAll('.dp').forEach((x) => x.classList.toggle('sel', x === b));
+    saveDraftSoon();
+  });
+  $('writeDoneBtn').addEventListener('click', () => {
+    const filled = writeDraft.filter((w) => w.text.trim());
+    if (filled.length < writeDraft.length) { showWriteError('Fill in all ' + writeDraft.length + ' words first.'); return; }
+    clearTimeout(writeTimer);
+    showWriteError('');
+    send({ t: 'words', list: writeDraft, done: true });
+    buzz(30);
+  });
+  $('writeEditBtn').addEventListener('click', () => { send({ t: 'words', list: writeDraft, done: false }); });
+  $('writeStartBtn').addEventListener('click', () => {
+    if (confirm('Start now? Anyone still writing will only use the words they\'ve typed so far.')) send({ t: 'startRounds' });
+  });
+  function showWriteError(msg) { const el = $('writeError'); el.textContent = msg; el.classList.toggle('hidden', !msg); }
+
+  /* Word choice */
+  let pickKey = '';
+  function renderPick(s) {
+    show('scrPick');
+    const key = s.turnId + JSON.stringify(s.choices || []);
+    if (key === pickKey) return;
+    pickKey = key;
+    $('pickSub').textContent = s.mult > 1 ? 'Round ' + s.round + ': points are ×' + s.mult + ' this round!' : 'Harder words score more if someone guesses them.';
+    $('pickCards').innerHTML = (s.choices || []).map((c, i) =>
+      '<button class="pick-card ' + c.diff + '" data-id="' + esc(c.id) + '" style="animation-delay:' + (i * 0.08) + 's">' +
+      '<span class="pc-diff">' + DIFF_LABEL[c.diff] + '</span><span class="pc-word">' + esc(c.text) + '</span><span class="pc-pts">up to ' + c.pts + ' pts</span></button>').join('');
+  }
+  $('pickCards').addEventListener('click', (e) => {
+    const b = e.target.closest('.pick-card');
+    if (!b) return;
+    document.querySelectorAll('.pick-card').forEach((x) => { x.disabled = true; x.classList.toggle('chosen', x === b); });
+    send({ t: 'choose', id: b.dataset.id });
+    buzz(40);
+  });
+
+  /* Drawing */
+  function renderDraw(s) {
+    show('scrDraw');
+    $('scrDraw').classList.toggle('locked', !!s.paused);
+    $('drawPrompt').innerHTML = s.word ? 'Draw: <b>' + esc(s.word) + '</b>' : 'Draw anything!';
+  }
+
+  /* Waiting, guessing, between turns */
+  let myGuesses = [];
   let introUi = { turnId: null, stage: null, num: null, spinAt: 0, spinIdx: 0 };
+  function renderWait(s) {
+    show('scrWait');
+    const you = s.you, d = s.drawer;
+    const guessing = s.phase === 'drawing' && !s.isDrawer && !s.isAuthor;
+    let title = '', text = '', who = d || you, big = '';
+    $('waitRound').classList.toggle('hidden', !(s.phase === 'drawing' || s.phase === 'roundIntro'));
+    $('waitRound').textContent = 'Round ' + s.round + '/' + s.rounds + (s.mult > 1 ? ' · ×' + s.mult : '');
+
+    if (s.phase === 'roundIntro') {
+      title = s.round === s.rounds && s.rounds > 1 ? 'Final round!' : 'Round ' + s.round;
+      text = (s.mult === 1 ? 'Normal points' : s.mult === 2 ? 'Double points!' : 'Triple points!') + ' · ' + s.drawSecs + ' seconds to draw';
+      who = you;
+    } else if (s.phase === 'pick') {
+      title = (d ? d.name : 'Someone') + ' is choosing a word';
+      text = 'Get ready to guess!';
+    } else if (s.phase === 'countdown') {
+      if (s.isDrawer) { title = 'Get ready to draw!'; big = s.word || ''; text = 'Your canvas opens on GO!'; }
+      else if (s.isAuthor) { title = 'It\'s your word!'; big = s.word || ''; text = 'You can\'t guess this one. Watch the fun!'; }
+      else { title = (d ? d.name : 'Someone') + ' is about to draw'; text = 'Type your guesses as fast as you can.'; }
+    } else if (s.phase === 'drawing') {
+      if (s.isAuthor) { title = 'This is your word!'; big = s.word || ''; text = 'Sit back and watch. You get a bonus if someone guesses it.'; }
+      else if (s.myPts != null) { title = ''; text = ''; }
+      else { title = ''; text = ''; who = null; }
+    } else if (s.phase === 'reveal') {
+      title = { time: 'Time\'s up!', allGuessed: 'Everyone got it!', skipped: 'Turn skipped', hostSkipped: 'Turn skipped', drawerLeft: 'The drawer dropped out' }[s.endReason] || 'Turn over';
+      if (s.nextDrawer) { who = s.nextDrawer; text = s.nextDrawer.pid === you.pid ? 'You\'re up next. Get ready to draw!' : 'Next up: ' + s.nextDrawer.name; }
+      else { text = 'That\'s the end of the round.'; who = you; }
+    }
+
+    const intro = s.phase === 'intro';
+    if (!intro) {
+      $('waitAvatar').classList.remove('spin');
+      $('waitAvatar').classList.toggle('hidden', !who || guessing);
+      if (who) $('waitAvatar').innerHTML = av(who, s.phase === 'reveal' ? 90 : 140);
+      $('waitTitle').textContent = title;
+      $('waitText').textContent = text;
+      $('countBig').classList.toggle('hidden', s.phase !== 'countdown');
+      $('waitTitle').classList.toggle('hidden', !title);
+      $('waitText').classList.toggle('hidden', !text);
+    }
+    $('bigWord').classList.toggle('hidden', !big);
+    $('bigWord').textContent = big;
+    $('waitTimer').classList.toggle('hidden', !(s.phase === 'drawing' || s.phase === 'pick'));
+
+    // Guess box
+    $('guessArea').classList.toggle('hidden', !guessing || s.myPts != null);
+    if (guessing || (s.phase === 'drawing' && s.myPts != null)) renderBlanks(s.blanks || []);
+    $('guessInput').disabled = !!s.paused;
+
+    // Got it
+    const got = s.phase === 'drawing' && s.myPts != null;
+    $('gotIt').classList.toggle('hidden', !got);
+    if (got) $('gotIt').innerHTML = '<div class="gi-tick">✓</div><div class="gi-title">You got it!</div><div class="gi-pts">+' + s.myPts + ' points</div><div class="soft">Send some love to the artist 👇</div>';
+
+    // End-of-turn reveal
+    const rv = s.phase === 'reveal' && s.reveal && s.reveal.word;
+    $('revealBox').classList.toggle('hidden', !rv);
+    if (rv) {
+      const mine = (s.reveal.gains || []).filter((g) => g.pid === you.pid).reduce((a, g) => a + g.pts, 0);
+      $('revealBox').innerHTML = '<div class="rv-label">The word was</div><div class="rv-word">' + esc(s.reveal.word) + '</div>' +
+        (s.reveal.author ? '<div class="rv-author">Word by ' + esc(s.reveal.author) + '</div>' : '') +
+        '<div class="rv-mine' + (mine ? ' plus' : '') + '">' + (mine ? '+' + mine + ' points for you!' : 'No points this time') + '</div>';
+    }
+
+    const canReact = (s.phase === 'drawing' || s.phase === 'reveal') && !s.isDrawer && (s.phase === 'reveal' || s.isAuthor || s.myPts != null);
+    $('reactBar').classList.toggle('hidden', !canReact);
+    const heart = $('reactBar').querySelector('[data-i="0"]');
+    if (heart) heart.classList.toggle('loved', !!s.loved);
+    updateIntro();
+  }
+
+  function renderBlanks(b) {
+    $('blanks').innerHTML = b.map((c) => c === ' ' ? '<i class="gap"></i>' : '<i' + (c !== '_' ? ' class="shown"' : '') + '>' + esc(c === '_' ? '' : c) + '</i>').join('');
+  }
+
+  // Intro: flick through faces while the TV roulette spins, then reveal who's drawing.
   function updateIntro() {
     const s = state;
     if (!s || s.phase !== 'intro' || !s.intro || current !== 'scrWait' || editMode) return;
     if (introUi.turnId !== s.turnId) introUi = { turnId: s.turnId, stage: null, num: null, spinAt: 0, spinIdx: 0 };
     const i = s.intro, elapsed = i.total - remaining();
-    const stage = elapsed < i.lead + i.roulette ? 'spin' : elapsed < i.lead + i.roulette + i.reveal ? 'reveal' : 'count';
+    const stage = elapsed < i.lead + i.roulette ? 'spin' : 'reveal';
     const d = s.drawer || s.you;
+    $('waitAvatar').classList.remove('hidden');
+    $('countBig').classList.add('hidden');
     if (stage === 'spin') {
-      // Flick through everyone's faces like the roulette on the TV.
       const now = performance.now();
       if (now - introUi.spinAt > 140) {
         introUi.spinAt = now;
@@ -354,33 +487,115 @@
         $('waitAvatar').classList.add('spin');
         $('waitTitle').textContent = 'Who\'s drawing next?';
         $('waitText').textContent = 'Eyes on the TV!';
-        $('countBig').classList.add('hidden');
+        $('waitTitle').classList.remove('hidden'); $('waitText').classList.remove('hidden');
       }
-    } else if (stage === 'reveal' && introUi.stage !== 'reveal') {
+    } else if (introUi.stage !== 'reveal') {
       $('waitAvatar').classList.remove('spin');
       $('waitAvatar').innerHTML = av(d, 140);
-      $('countBig').classList.add('hidden');
-      if (s.isDrawer) { $('waitTitle').textContent = 'You\'re drawing!'; $('waitText').textContent = 'Get ready… your canvas appears after the countdown.'; buzz([80, 60, 80]); }
-      else { $('waitTitle').textContent = d.name + ' is drawing!'; $('waitText').textContent = 'Eyes on the TV!'; }
-    } else if (stage === 'count') {
-      if (introUi.stage !== 'count') {
-        $('waitAvatar').classList.remove('spin');
-        $('waitAvatar').innerHTML = av(d, 140);
-      }
-      const step = i.count / 4;
-      const n = 3 - Math.floor((elapsed - i.lead - i.roulette - i.reveal) / step);
-      const label = n >= 1 ? String(n) : 'GO!';
-      if (label !== introUi.num) {
-        introUi.num = label;
-        const el = $('countBig');
-        el.textContent = label;
-        el.classList.remove('hidden', 'pop'); void el.offsetWidth; el.classList.add('pop');
-        if (s.isDrawer) buzz(label === 'GO!' ? 120 : 25);
-      }
+      if (s.isDrawer) { $('waitTitle').textContent = 'You\'re drawing!'; $('waitText').textContent = 'Pick your word in a moment…'; buzz([80, 60, 80]); }
+      else { $('waitTitle').textContent = d.name + ' is drawing!'; $('waitText').textContent = 'Get ready to guess!'; }
+      $('waitTitle').classList.remove('hidden'); $('waitText').classList.remove('hidden');
     }
     introUi.stage = stage;
   }
   setInterval(updateIntro, 80);
+
+  function updateCountdown() {
+    const s = state;
+    if (!s || s.phase !== 'countdown' || current !== 'scrWait') return;
+    const elapsed = s.phaseTotal - remaining();
+    const n = 3 - Math.floor(elapsed / (s.phaseTotal / 4));
+    const label = n >= 1 ? String(n) : 'GO!';
+    const el = $('countBig');
+    if (el.textContent !== label) {
+      el.textContent = label;
+      el.classList.remove('hidden', 'pop'); void el.offsetWidth; el.classList.add('pop');
+      if (s.isDrawer) buzz(label === 'GO!' ? 120 : 25);
+    }
+  }
+  setInterval(updateCountdown, 80);
+
+  /* Guessing */
+  $('guessForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = $('guessInput').value.trim();
+    if (!text || !state || state.phase !== 'drawing') return;
+    send({ t: 'guess', text });
+    $('guessInput').value = '';
+    $('guessInput').focus();
+  });
+  function onGuessResult(m) {
+    if (m.ok) { buzz([40, 30, 120]); guessFeedback('', ''); return; }
+    if (m.close) { guessFeedback('So close! 🔥 "' + m.text + '" is nearly right', 'close'); buzz([20, 30, 20]); addMyGuess(m.text, true); return; }
+    addMyGuess(m.text, false);
+    guessFeedback('Nope, keep guessing!', 'wrong');
+  }
+  let fbTimer = null;
+  function guessFeedback(text, cls) {
+    const el = $('guessFeedback');
+    el.textContent = text;
+    el.className = 'guess-feedback ' + (cls || '');
+    if (text) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+    clearTimeout(fbTimer);
+    if (text) fbTimer = setTimeout(() => { el.textContent = ''; el.className = 'guess-feedback'; }, cls === 'close' ? 4000 : 1600);
+  }
+  function addMyGuess(text, close) {
+    myGuesses.unshift({ text, close });
+    myGuesses = myGuesses.slice(0, 8);
+    $('myGuesses').innerHTML = myGuesses.map((g) => '<span class="mg' + (g.close ? ' close' : '') + '">' + esc(g.text) + '</span>').join('');
+  }
+
+  /* Final */
+  let finalKey = '';
+  function renderFinal(s) {
+    show('scrFinal');
+    const f = s.final;
+    if (!f) return;
+    const scoreOf = (pid) => { const p = s.players.find((q) => q.pid === pid); return p ? p.score : 0; };
+    const pos = 1 + f.standings.filter((pid) => scoreOf(pid) > s.you.score).length;
+    const tiedTop = pos === 1 && f.standings.filter((pid) => scoreOf(pid) === s.you.score).length > 1;
+    const ord = (n) => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
+    const key = JSON.stringify(f) + s.isHost;
+    if (key !== finalKey) {
+      finalKey = key;
+      const byPid = (pid) => s.players.find((p) => p.pid === pid);
+      $('finalAvatar').innerHTML = av(s.you, 130);
+      $('finalTitle').textContent = tiedTop ? 'Tied for first! 🏆' : pos === 1 ? 'You won! 🏆' : 'You came ' + ord(pos) + '!';
+      $('finalText').textContent = s.you.score + ' points';
+      if (pos === 1) buzz([100, 60, 100, 60, 300]);
+      $('finalList').innerHTML = f.standings.map((pid, i) => {
+        const p = byPid(pid);
+        return p ? '<div class="fl' + (pid === s.you.pid ? ' me' : '') + '"><span class="pos">' + (1 + f.standings.filter((q) => scoreOf(q) > p.score).length) + '</span>' + av(p, 32) + '<span class="nm">' + esc(p.name) + '</span><b>' + p.score + '</b></div>' : '';
+      }).join('');
+      $('finalAwards').innerHTML = f.awards.map((a) => {
+        const p = byPid(a.pid);
+        return p ? '<div class="aw"><b>' + esc(a.title) + '</b> ' + esc(p.name) + '</div>' : '';
+      }).join('');
+    }
+    $('playAgainBtn').classList.toggle('hidden', !s.isHost);
+    $('toLobbyBtn').classList.toggle('hidden', !s.isHost);
+  }
+  $('playAgainBtn').addEventListener('click', () => send({ t: 'playAgain' }));
+  $('toLobbyBtn').addEventListener('click', () => send({ t: 'toLobby' }));
+
+  /* Timers */
+  function renderTimers() {
+    if (!state) return;
+    const secs = Math.ceil(remaining() / 1000);
+    const low = secs <= 10 && state.phase === 'drawing';
+    [$('drawTimer'), $('waitTimer'), $('pickTimer')].forEach((el) => { el.textContent = secs; el.classList.toggle('low', low || (state.phase === 'pick' && secs <= 3)); });
+  }
+  setInterval(renderTimers, 250);
+
+  $('startBtn').addEventListener('click', () => send({ t: 'start' }));
+  $('resumeBtn').addEventListener('click', () => send({ t: 'resume' }));
+  $('skipBtn').addEventListener('click', () => { if (confirm('Skip your turn?')) send({ t: 'skipTurn' }); });
+  $('editBtn').addEventListener('click', startEdit);
+  $('settingsBtn').addEventListener('click', openSettings);
+  $('lobbyPlayers').addEventListener('click', (e) => {
+    const c = e.target.closest('.chip.tappable');
+    if (c) openPlayerSheet(+c.dataset.pid);
+  });
 
   /* ---------------- Reactions ---------------- */
   $('reactBar').innerHTML = DN.REACTIONS.map((e, i) => '<button class="react-btn" data-i="' + i + '">' + e + '</button>').join('');
@@ -401,36 +616,28 @@
     setTimeout(() => f.remove(), 950);
   });
 
-  function renderTimers() {
-    if (!state) return;
-    const secs = Math.ceil(remaining() / 1000);
-    const low = secs <= 10;
-    [$('drawTimer'), $('waitTimer')].forEach((el) => { el.textContent = secs; el.classList.toggle('low', low); });
+  /* ---------------- Sheets: menu, player actions, settings ---------------- */
+  let sheetMode = null, sheetPid = null;
+  function refreshSheet() {
+    if (sheetMode === 'menu') openSheet();
+    else if (sheetMode === 'player') { if (!state.isHost || !state.players.some((q) => q.pid === sheetPid)) closeSheet(); }
+    else if (sheetMode === 'settings') { if (!state.isHost || state.phase !== 'lobby') closeSheet(); else openSettings(); }
   }
-  setInterval(renderTimers, 250);
-
-  $('startBtn').addEventListener('click', () => send({ t: 'start' }));
-  $('editBtn').addEventListener('click', startEdit);
-  $('lobbyPlayers').addEventListener('click', (e) => {
-    const c = e.target.closest('.chip.tappable');
-    if (c) openPlayerSheet(+c.dataset.pid);
-  });
-  $('resumeBtn').addEventListener('click', () => send({ t: 'resume' }));
-  $('skipBtn').addEventListener('click', () => { if (confirm('Skip your turn?')) send({ t: 'skipTurn' }); });
-
-  /* ---------------- Menu sheet ---------------- */
   function openSheet() {
     if (!state) return;
+    sheetMode = 'menu';
     const s = state;
     let h = '';
-    if (s.phase === 'drawing' && s.isDrawer) h += '<button class="sheet-btn" data-a="skipTurn">Skip my turn</button>';
+    if ((s.phase === 'drawing' || s.phase === 'pick') && s.isDrawer) h += '<button class="sheet-btn" data-a="skipTurn">Skip my turn</button>';
     if (s.isHost) {
       h += '<div class="sheet-title">Host controls</div>';
-      if (s.phase !== 'lobby') {
+      if (s.phase === 'lobby') h += '<button class="sheet-btn" data-a="settings">⚙️ Game settings</button>';
+      if (['lobby', 'writing', 'final'].indexOf(s.phase) < 0) {
         h += s.paused ? '<button class="sheet-btn" data-a="resume">Resume game</button>' : '<button class="sheet-btn" data-a="pause">Pause game</button>';
-        if ((s.phase === 'drawing' || s.phase === 'intro') && !s.isDrawer) h += '<button class="sheet-btn" data-a="skipDrawer">Skip ' + esc(s.drawer ? s.drawer.name : 'drawer') + '\'s turn</button>';
-        h += '<button class="sheet-btn" data-a="toLobby">Back to lobby</button>';
+        if (['intro', 'pick', 'countdown', 'drawing'].indexOf(s.phase) >= 0 && !s.isDrawer) h += '<button class="sheet-btn" data-a="skipDrawer">Skip ' + esc(s.drawer ? s.drawer.name : 'drawer') + '\'s turn</button>';
       }
+      if (s.phase === 'writing') h += '<button class="sheet-btn" data-a="startRounds">Start without waiting</button>';
+      if (s.phase !== 'lobby') h += '<button class="sheet-btn" data-a="toLobby">End game and go back to lobby</button>';
       h += '<button class="sheet-btn" data-a="sound">' + (s.sound ? '🔊 TV sound effects: On' : '🔇 TV sound effects: Off') + '</button>';
       const others = s.players.filter((p) => p.pid !== s.you.pid);
       if (others.length) {
@@ -444,12 +651,11 @@
     $('sheetCard').innerHTML = h;
     $('sheet').classList.remove('hidden');
   }
-  function closeSheet() { $('sheet').classList.add('hidden'); sheetFor = null; }
-  let sheetFor = null;
+  function closeSheet() { $('sheet').classList.add('hidden'); sheetMode = null; sheetPid = null; }
   function openPlayerSheet(pid) {
     const p = state && state.players.find((q) => q.pid === pid);
     if (!p || !state.isHost) return;
-    sheetFor = pid;
+    sheetMode = 'player'; sheetPid = pid;
     $('sheetCard').innerHTML =
       '<div class="prow" style="background:none">' + av(p, 48) + '<span class="nm" style="font-size:22px">' + esc(p.name) + '</span></div>' +
       '<button class="sheet-btn" data-a="makeHost" data-pid="' + p.pid + '">👑 Make ' + esc(p.name) + ' the host</button>' +
@@ -457,13 +663,52 @@
       '<button class="sheet-btn close" data-a="close">Close</button>';
     $('sheet').classList.remove('hidden');
   }
+
+  function seg(key, options, value) {
+    return '<div class="seg" data-k="' + key + '">' + options.map((o) =>
+      '<button class="' + (String(o[0]) === String(value) ? 'sel' : '') + '" data-v="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
+  }
+  function toggle(key, label, value) {
+    return '<button class="tgl' + (value ? ' on' : '') + '" data-k="' + key + '" data-v="' + (!value) + '"><span>' + label + '</span><i></i></button>';
+  }
+  function openSettings() {
+    if (!state || !state.isHost) return;
+    sheetMode = 'settings';
+    const st = state.settings;
+    $('sheetCard').innerHTML =
+      '<h2 class="sheet-h">Game settings</h2>' +
+      '<div class="sheet-title">Rounds</div>' + seg('rounds', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']], st.rounds) +
+      '<div class="sheet-title">Drawing time</div>' + seg('timing', [['classic', 'Classic<small>75 / 60 / 45s</small>'], ['relaxed', 'Relaxed<small>90s</small>'], ['quick', 'Quick<small>45s</small>']], st.timing) +
+      '<div class="sheet-title">Words</div>' + seg('wordMode', [['ours', 'Our words'], ['mix', 'Ours + built-in'], ['bank', 'Built-in only']], st.wordMode) +
+      (st.wordMode !== 'bank' ? '<div class="sheet-title">Words each player writes</div>' + seg('wordsEach', [[2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], st.wordsEach) : '') +
+      '<div class="sheet-title">Options</div>' +
+      toggle('hints', '💡 Letter hints as time runs out', st.hints) +
+      toggle('showWrong', '💬 Show wrong guesses on the TV', st.showWrong) +
+      toggle('authorBonus', '📝 Bonus for the word\'s writer', st.authorBonus) +
+      toggle('filter', '🧼 Family-friendly filter', st.filter) +
+      '<p class="sheet-note">Points go ×2 in round 2 and ×3 from round 3 onwards. Your own words need 3 or more players.</p>' +
+      '<button class="sheet-btn close" data-a="close">Done</button>';
+    $('sheet').classList.remove('hidden');
+  }
+
   $('menuBtn').addEventListener('click', openSheet);
   $('sheet').addEventListener('click', (e) => {
     if (e.target === $('sheet')) return closeSheet();
     const b = e.target.closest('button');
     if (!b) return;
+    if (sheetMode === 'settings' && b.closest('[data-k]')) {
+      const k = b.closest('[data-k]').dataset.k;
+      let v = b.dataset.v;
+      if (v === 'true' || v === 'false') v = v === 'true';
+      else if (/^\d+$/.test(v)) v = +v;
+      const s = {}; s[k] = v;
+      send({ t: 'settings', s });
+      buzz(10);
+      return;
+    }
     const a = b.dataset.a, pid = +b.dataset.pid;
     if (a === 'close') return closeSheet();
+    if (a === 'settings') return openSettings();
     if (a === 'kick') {
       const p = state.players.find((q) => q.pid === pid);
       if (p && confirm('Remove ' + p.name + ' from the game?')) send({ t: 'kick', pid });
@@ -482,7 +727,7 @@
       return showGone('You left the game');
     }
     if (a === 'skipTurn' && !confirm('Skip your turn?')) return;
-    if (a === 'toLobby' && !confirm('End this round and go back to the lobby?')) return;
+    if (a === 'toLobby' && !confirm('End the game and go back to the lobby?')) return;
     send({ t: a });
     closeSheet();
   });
@@ -533,10 +778,7 @@
 
   function toLogical(e) {
     const r = canvas.getBoundingClientRect();
-    return [
-      Math.round((e.clientX - r.left) / r.width * DN.CANVAS_W),
-      Math.round((e.clientY - r.top) / r.height * DN.CANVAS_H)
-    ];
+    return [Math.round((e.clientX - r.left) / r.width * DN.CANVAS_W), Math.round((e.clientY - r.top) / r.height * DN.CANVAS_H)];
   }
 
   canvas.addEventListener('pointerdown', (e) => {
@@ -544,11 +786,7 @@
     e.preventDefault();
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     const [x, y] = toLogical(e);
-    if (tool === 'fill') {
-      pad.fill(x, y, ink);
-      send({ t: 'f', x, y, c: ink });
-      return;
-    }
+    if (tool === 'fill') { pad.fill(x, y, ink); send({ t: 'f', x, y, c: ink }); return; }
     const id = ++seq;
     const c = tool === 'eraser' ? DN.ERASER : ink;
     pad.startStroke(String(id), c, size, [x, y]);
@@ -556,13 +794,11 @@
     active = { pointer: e.pointerId, id, lx: x, ly: y };
     pending = [];
   });
-
   canvas.addEventListener('pointermove', (e) => {
     if (!active || e.pointerId !== active.pointer) return;
     e.preventDefault();
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
-    const list = evs.length ? evs : [e];
-    for (const ev of list) {
+    for (const ev of (evs.length ? evs : [e])) {
       const [x, y] = toLogical(ev);
       const dx = x - active.lx, dy = y - active.ly;
       if (dx * dx + dy * dy < 4) continue;
@@ -571,15 +807,8 @@
       pending.push(x, y);
     }
   });
-
-  function flush() {
-    if (active && pending.length) {
-      send({ t: 'p', id: active.id, p: pending });
-      pending = [];
-    }
-  }
+  function flush() { if (active && pending.length) { send({ t: 'p', id: active.id, p: pending }); pending = []; } }
   setInterval(flush, 30);
-
   function endActiveStroke() {
     if (!active) return;
     flush();

@@ -2,7 +2,7 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#2a1b6b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Doodle Night</title>
@@ -11,6 +11,7 @@
 <body>
 <header id="bar" class="bar hidden">
   <div id="me" class="me"></div>
+  <div id="barScore" class="bar-score"></div>
   <button id="menuBtn" class="icon-btn" aria-label="Menu">
     <svg viewBox="0 0 24 24" width="26" height="26"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
   </button>
@@ -23,7 +24,7 @@
   <p id="connText" class="soft">Connecting to the TV…</p>
 </section>
 
-<!-- Join -->
+<!-- Join / edit player -->
 <section id="scrJoin" class="scr hidden">
   <div class="scroll">
     <div class="logo small"><span class="l1">Doodle</span><span class="l2">Night</span></div>
@@ -49,20 +50,66 @@
     <h1 id="lobbyTitle"></h1>
     <p id="lobbyText" class="soft"></p>
     <button id="startBtn" class="big-btn hidden">Start game</button>
+    <button id="settingsBtn" class="small-btn hidden">⚙️ Game settings</button>
+    <div id="lobbySettings" class="lobby-settings"></div>
     <button id="editBtn" class="small-btn">✏️ Change name or look</button>
     <p id="lobbyHint" class="soft hint hidden">Tap a player to pass the crown or remove them</p>
     <div id="lobbyPlayers" class="chips"></div>
   </div>
 </section>
 
-<!-- Waiting / watching / between turns -->
-<section id="scrWait" class="scr hidden">
+<!-- Writing secret words -->
+<section id="scrWrite" class="scr hidden">
+  <div class="scroll">
+    <h1 class="write-title">Your secret words</h1>
+    <p id="writeIntro" class="soft">Write words for the others to draw, and say how hard each one is. Keep them secret!</p>
+    <div id="writeList" class="write-list"></div>
+    <div id="writeError" class="error light hidden"></div>
+    <button id="writeDoneBtn" class="big-btn">I'm done</button>
+    <div id="writeWaiting" class="write-waiting hidden">
+      <div class="done-badge">✓</div>
+      <h1>Words in!</h1>
+      <p id="writeProgress" class="soft"></p>
+      <button id="writeEditBtn" class="small-btn">Change my words</button>
+    </div>
+    <button id="writeStartBtn" class="small-btn host-start hidden">👑 Start without waiting</button>
+  </div>
+</section>
+
+<!-- Drawer chooses a word -->
+<section id="scrPick" class="scr hidden">
   <div class="scroll centre-col">
-    <div id="waitTimer" class="timer-pill hidden"></div>
+    <div id="pickTimer" class="timer-pill">10</div>
+    <h1>Choose a word to draw</h1>
+    <p id="pickSub" class="soft">Harder words score more if someone guesses them.</p>
+    <div id="pickCards" class="pick-cards"></div>
+  </div>
+</section>
+
+<!-- Waiting / guessing / between turns -->
+<section id="scrWait" class="scr hidden">
+  <div class="scroll centre-col" id="waitScroll">
+    <div class="wait-top">
+      <div id="waitTimer" class="timer-pill hidden"></div>
+      <div id="waitRound" class="round-pill hidden"></div>
+    </div>
     <div id="waitAvatar" class="hero-avatar"></div>
     <div id="countBig" class="count-big hidden"></div>
     <h1 id="waitTitle"></h1>
     <p id="waitText" class="soft"></p>
+    <div id="bigWord" class="big-word hidden"></div>
+
+    <div id="guessArea" class="guess-area hidden">
+      <div id="blanks" class="blanks"></div>
+      <form id="guessForm" class="guess-form" autocomplete="off">
+        <input id="guessInput" maxlength="40" placeholder="Type your guess…" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="send">
+        <button id="guessBtn" class="send-btn" type="submit">Send</button>
+      </form>
+      <div id="guessFeedback" class="guess-feedback"></div>
+      <div id="myGuesses" class="my-guesses"></div>
+    </div>
+    <div id="gotIt" class="got-it hidden"></div>
+    <div id="revealBox" class="reveal-box hidden"></div>
     <div id="reactBar" class="react-bar hidden"></div>
   </div>
 </section>
@@ -71,7 +118,7 @@
 <section id="scrDraw" class="scr hidden">
   <div class="draw-top">
     <div id="drawTimer" class="timer-pill">75</div>
-    <div id="drawPrompt" class="draw-prompt">Draw anything!</div>
+    <div id="drawPrompt" class="draw-prompt"></div>
     <button id="skipBtn" class="small-btn">Skip</button>
   </div>
   <div id="canvasWrap" class="canvas-wrap"><canvas id="pad"></canvas></div>
@@ -86,6 +133,19 @@
       <button id="undoBtn" class="tool" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 12h10a6 6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" transform="translate(0 -4)"/></svg></button>
       <button id="clearBtn" class="tool" aria-label="Clear"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
     </div>
+  </div>
+</section>
+
+<!-- Final scores -->
+<section id="scrFinal" class="scr hidden">
+  <div class="scroll centre-col">
+    <div id="finalAvatar" class="hero-avatar"></div>
+    <h1 id="finalTitle"></h1>
+    <p id="finalText" class="soft"></p>
+    <div id="finalList" class="final-list"></div>
+    <div id="finalAwards" class="final-awards"></div>
+    <button id="playAgainBtn" class="big-btn hidden">Play again</button>
+    <button id="toLobbyBtn" class="small-btn hidden">Back to lobby</button>
   </div>
 </section>
 

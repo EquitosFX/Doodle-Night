@@ -5,27 +5,50 @@
   const $ = (id) => document.getElementById(id);
   const MAX_PLAYERS = 10;
   const NAME_MAX = 12;
-  const TIMING = { turnEnd: 4500, drawSeconds: 75 };
-  // The run-up to each drawing: (curtain lead-in) -> roulette -> "X's turn!" card -> 3, 2, 1, GO!
-  const INTRO = { lead: 1500, roulette: 2600, reveal: 2000, count: 2400 };
-  const DRAWER_GRACE = 10000;  // drawer offline this long -> skip their turn
-  const HOST_GRACE = 15000;    // host offline this long -> pass the crown on
-  const LOBBY_DROP = 60000;    // offline in the lobby this long -> removed
+  const WORD_MAX = 30;
+  // Test hook: ?speed=10 runs every timer ten times faster (used by the automated play-test only).
+  const SPEED = Math.max(1, +(new URLSearchParams(location.search).get('speed') || 1));
+  const ms = (x) => Math.round(x / SPEED);
+
+  const T = { roundIntro: 3400, pick: 10000, countdown: 2400, reveal: 7000, revealShort: 4500 };
+  const INTRO = { roulette: 2600, reveal: 2000 };
+  const BASE = { easy: 100, medium: 150, hard: 200 };
+  const DIFFS = ['easy', 'medium', 'hard'];
+  const AUTHOR_BONUS = 50;
+  const DRAWER_GRACE = 10000, HOST_GRACE = 15000, LOBBY_DROP = 60000;
+
+  const TIMINGS = {
+    classic: { label: 'Classic (75 / 60 / 45s)', secs: [75, 60, 45] },
+    relaxed: { label: 'Relaxed (90s)', secs: [90, 90, 90] },
+    quick: { label: 'Quick (45s)', secs: [45, 45, 45] }
+  };
+  const WORD_MODES = { ours: 'Our words only', mix: 'Our words + built-in', bank: 'Built-in words only' };
 
   /* ---------------- State ---------------- */
-  let players = [];            // {pid, token, name, colour, face, conn, connected, offSince, score, loves, lastReact}
+  let players = [];
   let nextPid = 1;
   let hostPid = null;
-  const conns = new Map();     // connId -> pid (or null while on the join screen)
-  const settings = { sound: true };
-  const game = {
-    phase: 'lobby',            // lobby | intro | drawing | turnEnd
-    order: [], turn: -1, drawerPid: null,
-    phaseEndsAt: 0, paused: false, pausedRemaining: 0,
-    endReason: null, turnId: 0,
-    intro: null,               // {lead, roulette, reveal, count, total}
-    loves: new Set()           // pids who sent a heart for the current drawing
+  const conns = new Map();
+  const settings = {
+    sound: true, rounds: 3, timing: 'classic', wordsEach: 4, wordMode: 'ours',
+    hints: true, showWrong: true, authorBonus: true, filter: true
   };
+  const game = {
+    phase: 'lobby',       // lobby | writing | roundIntro | intro | pick | countdown | drawing | reveal | final
+    round: 0, order: [], turn: -1, drawerPid: null,
+    phaseEndsAt: 0, phaseTotal: 0, paused: false, pausedRemaining: 0,
+    endReason: null, turnId: 0, intro: null,
+    loves: new Set(),
+    choices: null, word: null, revealed: [], hintAt: [], letterIdx: [],
+    guessed: new Map(),   // pid -> points this turn
+    gains: [],            // [{pid, pts, kind}] this turn
+    feed: [],
+    finalInfo: null,
+    usingOwnWords: true
+  };
+  let pool = [];          // custom words: {id, text, diff, author, used}
+  let bankUsed = new Set();
+  let nextWordId = 1;
   const surface = new DN.Surface($('drawing'));
 
   const byPid = (pid) => players.find((p) => p.pid === pid) || null;
@@ -34,6 +57,15 @@
   const connectedPlayers = () => players.filter((p) => p.connected);
   const av = (p, size) => DN.avatarSVG(DN.PLAYER_COLOURS[p.colour], p.face, size);
   const esc = DN.escapeHtml;
+  const inGame = () => ['roundIntro', 'intro', 'pick', 'countdown', 'drawing', 'reveal'].indexOf(game.phase) >= 0;
+  const multiplier = () => Math.min(game.round + 1, 3);
+  const drawSecs = () => TIMINGS[settings.timing].secs[Math.min(game.round, 2)];
+  const round5 = (x) => Math.max(5, Math.round(x / 5) * 5);
+  const TURN_ACTIVE = ['intro', 'pick', 'countdown', 'drawing'];
+
+  function newPlayerStats(p) {
+    p.score = 0; p.loves = 0; p.guessPts = 0; p.drawPts = 0; p.wrong = 0; p.fastest = null; p.correct = 0;
+  }
 
   /* ---------------- Connection to the relay ---------------- */
   let ws = null, wsOpen = false;
@@ -41,11 +73,7 @@
     ws = new WebSocket('ws://' + location.host + '/ws?role=tv');
     ws.onopen = () => { wsOpen = true; };
     ws.onmessage = (e) => handleRaw(e.data);
-    ws.onclose = () => {
-      wsOpen = false;
-      conns.clear(); // the relay re-announces every phone when we reconnect
-      setTimeout(connect, 700);
-    };
+    ws.onclose = () => { wsOpen = false; conns.clear(); setTimeout(connect, 700); };
     ws.onerror = () => { try { ws.close(); } catch (e) { /* ignore */ } };
   }
   setInterval(() => { if (wsOpen) ws.send('hb'); }, 5000);
@@ -55,13 +83,9 @@
     const a = s.indexOf('|');
     if (a < 0) return;
     const kind = s.slice(0, a), rest = s.slice(a + 1);
-    if (kind === 'open') {
-      const id = +rest;
-      conns.set(id, null);
-      sendTo(id, { t: 'who' });
-    } else if (kind === 'close') {
-      onConnClosed(+rest);
-    } else if (kind === 'msg') {
+    if (kind === 'open') { const id = +rest; conns.set(id, null); sendTo(id, { t: 'who' }); }
+    else if (kind === 'close') onConnClosed(+rest);
+    else if (kind === 'msg') {
       const b = rest.indexOf('|');
       const id = +rest.slice(0, b);
       let m;
@@ -69,10 +93,7 @@
       if (m && typeof m === 'object') onMessage(id, m);
     }
   }
-
-  function sendTo(target, obj) {
-    if (wsOpen && target != null) ws.send(target + '|' + JSON.stringify(obj));
-  }
+  function sendTo(target, obj) { if (wsOpen && target != null) ws.send(target + '|' + JSON.stringify(obj)); }
 
   /* ---------------- Messages from phones ---------------- */
   function onMessage(id, m) {
@@ -88,11 +109,7 @@
   function onHello(id, m) {
     const token = typeof m.token === 'string' ? m.token.slice(0, 64) : '';
     const p = token ? players.find((q) => q.token === token) : null;
-    if (!p) {
-      sendTo(id, { t: 'welcome', you: false });
-      sendJoinInfo(id);
-      return;
-    }
+    if (!p) { sendTo(id, { t: 'welcome', you: false }); sendJoinInfo(id); return; }
     if (p.conn != null && p.conn !== id && conns.get(p.conn) === p.pid) conns.set(p.conn, null);
     const wasOff = !p.connected;
     p.conn = id; p.connected = true; p.offSince = 0;
@@ -101,7 +118,6 @@
     if (wasOff) toast(p.name + ' is back');
     broadcastState();
     if (p.pid === game.drawerPid && game.phase === 'drawing') {
-      // Any stroke that was mid-air when they dropped is finished off, then their canvas is restored.
       Object.keys(surface.live).forEach((sid) => surface.endStroke(sid));
       sendTo(id, { t: 'ops', ops: surface.ops, turnId: game.turnId });
     }
@@ -110,15 +126,12 @@
   function cleanName(s) {
     return String(s || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
   }
+  function takenColours(exceptPid) { return players.filter((p) => p.pid !== exceptPid).map((p) => p.colour); }
 
-  function takenColours(exceptPid) {
-    return players.filter((p) => p.pid !== exceptPid).map((p) => p.colour);
-  }
-
-  // Checks a name/colour/face choice. Returns {error} or {name, colour, face}.
   function vetProfile(m, selfPid) {
     const name = cleanName(m.name);
     if (!name) return { error: 'Type a name first.' };
+    if (settings.filter && WORDBANK.isRude(name)) return { error: 'Let\'s keep names family-friendly.' };
     const clash = players.find((q) => q.pid !== selfPid && q.name.toLowerCase() === name.toLowerCase());
     if (clash) return { error: 'There\'s already a ' + clash.name + ' playing. Try another name.' };
     let colour = (m.colour | 0);
@@ -141,12 +154,12 @@
     if (players.length >= MAX_PLAYERS) return sendTo(id, { t: 'joinError', msg: 'Sorry, the game is full (10 players).' });
     const v = vetProfile(m, null);
     if (v.error) return sendTo(id, { t: 'joinError', msg: v.error });
-
-    const p = { pid: nextPid++, token, name: v.name, colour: v.colour, face: v.face, conn: id, connected: true, offSince: 0, score: 0, loves: 0, lastReact: 0 };
+    const p = { pid: nextPid++, token, name: v.name, colour: v.colour, face: v.face, conn: id, connected: true, offSince: 0, lastReact: 0, lastGuess: 0, words: [], wordsDone: false };
+    newPlayerStats(p);
     players.push(p);
     conns.set(id, p.pid);
     if (!host()) hostPid = p.pid;
-    if (game.phase !== 'lobby') game.order.push(p.pid); // late joiners get a turn later this round
+    if (inGame()) game.order.push(p.pid);
     sendTo(id, { t: 'welcome', you: true });
     toast(p.name + ' joined!');
     FX.play('join');
@@ -169,32 +182,26 @@
     const isHost = p.pid === hostPid;
     const isDrawing = game.phase === 'drawing' && p.pid === game.drawerPid && !game.paused;
     switch (m.t) {
-      // Drawing
-      case 's':
-        if (isDrawing && okColour(m.c) && DN.BRUSH_SIZES.indexOf(m.w) >= 0) surface.startStroke(String(m.id), m.c, m.w, cleanPts(m.p));
-        break;
-      case 'p':
-        if (isDrawing) surface.addPoints(String(m.id), cleanPts(m.p));
-        break;
-      case 'e':
-        if (isDrawing) surface.endStroke(String(m.id));
-        break;
-      case 'f':
-        if (isDrawing && okColour(m.c) && isFinite(m.x) && isFinite(m.y)) surface.fill(+m.x, +m.y, m.c);
-        break;
-      case 'u':
-        if (isDrawing) surface.undo();
-        break;
-      case 'c':
-        if (isDrawing) surface.clear();
-        break;
+      case 's': if (isDrawing && okColour(m.c) && DN.BRUSH_SIZES.indexOf(m.w) >= 0) surface.startStroke(String(m.id), m.c, m.w, cleanPts(m.p)); break;
+      case 'p': if (isDrawing) surface.addPoints(String(m.id), cleanPts(m.p)); break;
+      case 'e': if (isDrawing) surface.endStroke(String(m.id)); break;
+      case 'f': if (isDrawing && okColour(m.c) && isFinite(m.x) && isFinite(m.y)) surface.fill(+m.x, +m.y, m.c); break;
+      case 'u': if (isDrawing) surface.undo(); break;
+      case 'c': if (isDrawing) surface.clear(); break;
 
-      // Reactions from people watching
+      case 'guess': onGuess(p, m.text); break;
+      case 'choose':
+        if (game.phase === 'pick' && p.pid === game.drawerPid && !game.paused) {
+          const c = (game.choices || []).find((w) => w.id === m.id);
+          if (c) chooseWord(c);
+        }
+        break;
+      case 'words': onWords(p, m); break;
+
       case 'react': {
-        const i = m.i | 0;
-        const now = Date.now();
+        const i = m.i | 0, now = Date.now();
         if (i < 0 || i >= DN.REACTIONS.length) break;
-        if (p.pid === game.drawerPid || !(game.phase === 'drawing' || game.phase === 'turnEnd')) break;
+        if (p.pid === game.drawerPid || !(game.phase === 'drawing' || game.phase === 'reveal')) break;
         if (now - p.lastReact < 300) break;
         p.lastReact = now;
         FX.floatReaction(DN.REACTIONS[i], av(p, 40));
@@ -205,14 +212,10 @@
           renderLoves();
           FX.play('love');
           sendTo(p.conn, stateFor(p));
-        } else if (now - lastReactSound > 120) {
-          lastReactSound = now;
-          FX.play('react');
-        }
+        } else if (now - lastReactSound > 120) { lastReactSound = now; FX.play('react'); }
         break;
       }
 
-      // Lobby: change name, colour or face
       case 'profile': {
         if (game.phase !== 'lobby') break;
         const v = vetProfile(m, p.pid);
@@ -223,44 +226,34 @@
         break;
       }
 
-      // Turn and player actions
       case 'skipTurn':
-        if (game.phase === 'drawing' && p.pid === game.drawerPid) endTurn('skipped');
+        if ((game.phase === 'drawing' || game.phase === 'pick') && p.pid === game.drawerPid) endTurn('skipped');
         break;
-      case 'leave':
-        removePlayer(p, 'left');
-        break;
+      case 'leave': removePlayer(p, 'left'); break;
 
-      // Host actions
-      case 'start':
-        if (isHost && game.phase === 'lobby' && connectedPlayers().length >= 1) startGame();
-        break;
-      case 'pause':
-        if (isHost) setPaused(true);
-        break;
-      case 'resume':
-        if (isHost) setPaused(false);
-        break;
-      case 'skipDrawer':
-        if (isHost && (game.phase === 'drawing' || game.phase === 'intro')) endTurn('hostSkipped');
-        break;
-      case 'toLobby':
-        if (isHost && game.phase !== 'lobby') backToLobby('The host ended the round.');
-        break;
-      case 'sound':
-        if (isHost) { settings.sound = !!m.on; FX.setSound(settings.sound); if (settings.sound) FX.play('nav'); broadcastState(); }
-        break;
-      case 'kick': {
-        const q = byPid(m.pid | 0);
-        if (isHost && q && q !== p) removePlayer(q, 'kicked');
-        break;
-      }
-      case 'makeHost': {
-        const q = byPid(m.pid | 0);
-        if (isHost && q && q !== p) setHost(q);
-        break;
-      }
+      // Host
+      case 'start': if (isHost && game.phase === 'lobby' && connectedPlayers().length >= 1) startGame(); break;
+      case 'startRounds': if (isHost && game.phase === 'writing') beginRounds(); break;
+      case 'settings': if (isHost && game.phase === 'lobby') applySettings(m.s || {}); break;
+      case 'pause': if (isHost) setPaused(true); break;
+      case 'resume': if (isHost) setPaused(false); break;
+      case 'skipDrawer': if (isHost && TURN_ACTIVE.indexOf(game.phase) >= 0) endTurn('hostSkipped'); break;
+      case 'toLobby': if (isHost && game.phase !== 'lobby') backToLobby(game.phase === 'final' ? null : 'The host ended the game.'); break;
+      case 'playAgain': if (isHost && game.phase === 'final') { backToLobby(); setTimeout(() => { if (game.phase === 'lobby') startGame(); }, ms(1400)); } break;
+      case 'sound': if (isHost) { settings.sound = !!m.on; FX.setSound(settings.sound); if (settings.sound) FX.play('nav'); broadcastState(); } break;
+      case 'kick': { const q = byPid(m.pid | 0); if (isHost && q && q !== p) removePlayer(q, 'kicked'); break; }
+      case 'makeHost': { const q = byPid(m.pid | 0); if (isHost && q && q !== p) setHost(q); break; }
     }
+  }
+
+  function applySettings(s) {
+    if (s.rounds != null) settings.rounds = Math.max(1, Math.min(5, s.rounds | 0));
+    if (s.timing && TIMINGS[s.timing]) settings.timing = s.timing;
+    if (s.wordsEach != null) settings.wordsEach = Math.max(2, Math.min(6, s.wordsEach | 0));
+    if (s.wordMode && WORD_MODES[s.wordMode]) settings.wordMode = s.wordMode;
+    ['hints', 'showWrong', 'authorBonus', 'filter'].forEach((k) => { if (s[k] != null) settings[k] = !!s[k]; });
+    FX.play('nav');
+    broadcastState();
   }
 
   function setHost(q) {
@@ -276,51 +269,134 @@
     const pid = conns.get(id);
     conns.delete(id);
     const p = pid != null ? byPid(pid) : null;
-    if (p && p.conn === id) {
-      p.conn = null; p.connected = false; p.offSince = Date.now();
-      broadcastState();
-    }
+    if (p && p.conn === id) { p.conn = null; p.connected = false; p.offSince = Date.now(); broadcastState(); }
   }
 
   function removePlayer(p, why) {
     const idx = players.indexOf(p);
     if (idx < 0) return;
     players.splice(idx, 1);
-    if (p.conn != null) {
-      if (why === 'kicked') sendTo(p.conn, { t: 'kicked' });
-      conns.set(p.conn, null);
-    }
+    if (p.conn != null) { if (why === 'kicked') sendTo(p.conn, { t: 'kicked' }); conns.set(p.conn, null); }
     toast(why === 'kicked' ? p.name + ' was removed' : p.name + ' left');
     FX.play('leave');
-    if (p.pid === hostPid) {
-      const next = connectedPlayers()[0] || players[0];
-      hostPid = null;
-      if (next) setHost(next);
-    }
-    if (p.pid === game.drawerPid && (game.phase === 'drawing' || game.phase === 'intro')) endTurn('drawerLeft', p.name);
+    if (p.pid === hostPid) { const next = connectedPlayers()[0] || players[0]; hostPid = null; if (next) setHost(next); }
+    if (p.pid === game.drawerPid && TURN_ACTIVE.indexOf(game.phase) >= 0) endTurn('drawerLeft', p.name);
     if (players.length === 0 && game.phase !== 'lobby') backToLobby();
+    checkWritingDone();
+    checkAllGuessed();
     broadcastState();
   }
 
+  /* ---------------- Writing secret words ---------------- */
+  function onWords(p, m) {
+    if (game.phase !== 'writing') return;
+    const list = Array.isArray(m.list) ? m.list.slice(0, settings.wordsEach) : [];
+    const words = [], problems = [];
+    list.forEach((w) => {
+      const text = String((w && w.text) || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, WORD_MAX);
+      const diff = DIFFS.indexOf(w && w.diff) >= 0 ? w.diff : 'medium';
+      if (!text) return;
+      if (!/[a-z]/i.test(WORDBANK.normalise(text))) { problems.push('"' + text + '" needs some letters'); return; }
+      if (settings.filter && WORDBANK.isRude(text)) { problems.push('"' + text + '" isn\'t family-friendly'); return; }
+      if (words.some((x) => WORDBANK.isMatch(x.text, text))) return;
+      words.push({ text, diff });
+    });
+    p.words = words;
+    const was = p.wordsDone;
+    if (m.done && problems.length) {
+      p.wordsDone = false;
+      sendTo(p.conn, { t: 'wordsError', msg: problems.join(', ') + '.' });
+    } else if (m.done && words.length < settings.wordsEach) {
+      p.wordsDone = false;
+      sendTo(p.conn, { t: 'wordsError', msg: 'Write ' + settings.wordsEach + ' different words first.' });
+    } else {
+      p.wordsDone = !!m.done;
+      if (p.wordsDone && !was) FX.play('pick');
+    }
+    broadcastState();
+    checkWritingDone();
+  }
+
+  function checkWritingDone() {
+    if (game.phase !== 'writing') return;
+    const cp = connectedPlayers();
+    if (cp.length && cp.every((p) => p.wordsDone)) {
+      setTimeout(() => {
+        if (game.phase === 'writing' && connectedPlayers().every((p) => p.wordsDone)) beginRounds();
+      }, ms(900));
+    }
+  }
+
+  function buildPool() {
+    pool = [];
+    shuffle(players.slice()).forEach((p) => (p.words || []).forEach((w) => {
+      if (pool.some((x) => WORDBANK.isMatch(x.text, w.text))) return;
+      pool.push({ id: 'w' + (nextWordId++), text: w.text, diff: w.diff, author: p.pid, used: false });
+    }));
+  }
+
   /* ---------------- Game flow ---------------- */
-  function setPhase(phase, ms) {
+  function setPhase(phase, dur) {
     game.phase = phase;
-    game.phaseEndsAt = ms ? Date.now() + ms : 0;
+    game.phaseTotal = dur ? ms(dur) : 0;
+    game.phaseEndsAt = dur ? Date.now() + ms(dur) : 0;
+  }
+
+  function shuffle(a) {
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
+    return a;
   }
 
   function startGame() {
-    game.order = players.map((p) => p.pid);
-    game.turn = -1;
-    players.forEach((p) => { p.score = 0; p.loves = 0; });
+    players.forEach((p) => { newPlayerStats(p); p.words = []; p.wordsDone = false; });
     game.paused = false;
-    nextTurn(true);
+    game.round = 0;
+    game.finalInfo = null;
+    game.guessed = new Map();
+    bankUsed = new Set();
+    pool = [];
+    scoreOrder = [];
+    game.usingOwnWords = settings.wordMode !== 'bank';
+    if (game.usingOwnWords && connectedPlayers().length < 3) {
+      game.usingOwnWords = false;
+      toast('Your own words need 3 or more players, so this game uses built-in words', 6000);
+    }
+    if (game.usingOwnWords) { setPhase('writing'); broadcastState(); }
+    else beginRounds();
   }
 
-  function nextTurn(fromLobby) {
+  function beginRounds() {
+    if (game.phase !== 'writing' && game.phase !== 'lobby') return;
+    if (game.usingOwnWords) buildPool();
+    game.round = 0;
+    startRound(true);
+  }
+
+  function startRound(first) {
+    game.order = shuffle(connectedPlayers().map((p) => p.pid));
+    game.turn = -1;
+    game.drawerPid = null;
+    game.word = null;
+    game.guessed = new Map();
+    surface.setOps([]);
+    game.feed = [];
+    hideOverlays();
+    roundBannerShown = false;
+    // The first round waits for the curtain to clear before the banner drops in.
+    roundBannerDelay = first ? 1500 : 0;
+    setPhase('roundIntro', T.roundIntro + roundBannerDelay);
+    broadcastState();
+  }
+
+  function nextTurn() {
     let p = null;
     while (!p) {
       game.turn++;
-      if (game.turn >= game.order.length) return roundComplete();
+      if (game.turn >= game.order.length) {
+        game.round++;
+        if (game.round >= settings.rounds) return finishGame();
+        return startRound(false);
+      }
       const cand = byPid(game.order[game.turn]);
       if (cand && cand.connected) p = cand;
     }
@@ -328,51 +404,216 @@
     game.endReason = null;
     game.turnId++;
     game.loves = new Set();
+    game.word = null; game.choices = null; game.revealed = []; game.guessed = new Map(); game.gains = [];
+    game.feed = [];
     surface.setOps([]);
-    const intro = {
-      lead: fromLobby ? INTRO.lead : 300,
-      roulette: connectedPlayers().length >= 2 ? INTRO.roulette : 0,
-      reveal: INTRO.reveal,
-      count: INTRO.count
-    };
-    intro.total = intro.lead + intro.roulette + intro.reveal + intro.count;
-    game.intro = intro;
-    introShown = { turnId: game.turnId, stage: null, num: null };
-    hideAnnounce();
+    const intro = { lead: 300, roulette: connectedPlayers().length >= 2 ? INTRO.roulette : 0, reveal: INTRO.reveal };
+    intro.total = intro.lead + intro.roulette + intro.reveal;
+    game.intro = { lead: ms(intro.lead), roulette: ms(intro.roulette), reveal: ms(intro.reveal), total: ms(intro.total) };
+    introShown = { turnId: game.turnId, stage: null };
+    hideOverlays();
     setPhase('intro', intro.total);
     broadcastState();
   }
 
-  function beginDrawing() {
-    hideAnnounce();
-    hideRoulette();
-    showCountdown('GO!');
-    setTimeout(hideCountdown, 650);
-    setPhase('drawing', TIMING.drawSeconds * 1000);
+  function startPick() {
+    hideOverlays();
+    const d = drawer();
+    game.choices = pickChoices(d);
+    setPhase('pick', T.pick);
+    $('choosingAvatar').innerHTML = av(d, 160);
+    $('choosingText').innerHTML = '<b>' + esc(d.name) + '</b> is choosing a word…';
+    $('choosing').classList.remove('hidden');
     broadcastState();
   }
 
+  // Three cards for the drawer: one per difficulty where possible, never their own words.
+  function pickChoices(d) {
+    const out = [];
+    const guessers = connectedPlayers().filter((p) => p.pid !== d.pid);
+    const takeCustom = (diff) => {
+      const c = pool.filter((w) => !w.used && w.author !== d.pid && (!diff || w.diff === diff) && out.indexOf(w) < 0 &&
+        // Skip a word whose author would be the only person able to guess it.
+        !(guessers.length === 1 && guessers[0].pid === w.author));
+      return c.length ? c[Math.floor(Math.random() * c.length)] : null;
+    };
+    const takeBank = (diff) => {
+      const options = WORDBANK.WORDS[diff].filter((t) => !bankUsed.has(t) && !out.some((w) => w.text === t));
+      if (!options.length) return null;
+      const t = options[Math.floor(Math.random() * options.length)];
+      return { id: 'b' + (nextWordId++), text: t, diff, author: null, bank: true };
+    };
+    DIFFS.forEach((diff) => {
+      let w = null;
+      if (game.usingOwnWords) {
+        if (settings.wordMode === 'mix' && Math.random() < 0.4) w = takeBank(diff);
+        w = w || takeCustom(diff) || (settings.wordMode === 'ours' ? takeCustom(null) : null);
+      }
+      w = w || takeBank(diff) || takeBank('medium') || takeBank('easy');
+      if (w) out.push(w);
+    });
+    return out.sort((a, b) => DIFFS.indexOf(a.diff) - DIFFS.indexOf(b.diff));
+  }
+
+  function chooseWord(w) {
+    if (game.phase !== 'pick' || !w) return;
+    game.word = w;
+    if (w.bank) bankUsed.add(w.text); else w.used = true;
+    const letters = [];
+    for (let i = 0; i < w.text.length; i++) if (isLetter(w.text[i])) letters.push(i);
+    game.letterIdx = letters;
+    game.revealed = [];
+    game.hintAt = !settings.hints ? [] : letters.length >= 5 ? [0.5, 0.75] : letters.length >= 3 ? [0.65] : [];
+    $('choosing').classList.add('hidden');
+    FX.play('pick');
+    countShown = null;
+    setPhase('countdown', T.countdown);
+    broadcastState();
+  }
+
+  function autoChoose() {
+    const c = game.choices || [];
+    chooseWord(c.find((w) => w.diff === 'medium') || c[0]);
+  }
+
+  function beginDrawing() {
+    hideOverlays();
+    showCountdown('GO!');
+    setTimeout(hideCountdown, 650);
+    setPhase('drawing', drawSecs() * 1000);
+    broadcastState();
+  }
+
+  /* ---------------- Guessing ---------------- */
+  function eligibleGuessers() {
+    const author = game.word ? game.word.author : null;
+    return connectedPlayers().filter((p) => p.pid !== game.drawerPid && p.pid !== author);
+  }
+
+  function onGuess(p, raw) {
+    if (game.phase !== 'drawing' || game.paused || !game.word) return;
+    if (p.pid === game.drawerPid || p.pid === game.word.author || game.guessed.has(p.pid)) return;
+    const now = Date.now();
+    if (now - p.lastGuess < 350) return;
+    p.lastGuess = now;
+    const text = String(raw || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!text) return;
+    if (WORDBANK.isMatch(text, game.word.text)) {
+      const frac = Math.max(0.25, remainingMs() / game.phaseTotal);
+      const mult = multiplier();
+      const base = BASE[game.word.diff] || 150;
+      const pts = round5(base * frac) * mult;
+      const dpts = round5(base * 0.5 * frac) * mult;
+      p.score += pts; p.guessPts += pts; p.correct++;
+      const took = (game.phaseTotal - remainingMs()) * SPEED;
+      if (p.fastest == null || took < p.fastest) p.fastest = took;
+      game.guessed.set(p.pid, pts);
+      addGain(p.pid, pts, 'guess');
+      const d = drawer();
+      if (d) { d.score += dpts; d.drawPts += dpts; addGain(d.pid, dpts, 'draw'); }
+      game.feed.push({ kind: 'correct', pid: p.pid, text: p.name + ' got it!', pts });
+      FX.play('correct');
+      sendTo(p.conn, { t: 'guessResult', ok: true, pts });
+      broadcastState();
+      checkAllGuessed();
+    } else if (WORDBANK.isClose(text, game.word.text)) {
+      sendTo(p.conn, { t: 'guessResult', close: true, text });
+    } else {
+      p.wrong++;
+      if (settings.showWrong && !(settings.filter && WORDBANK.isRude(text))) {
+        game.feed.push({ kind: 'wrong', pid: p.pid, text });
+        if (game.feed.length > 30) game.feed.shift();
+        renderFeed();
+      }
+      FX.play('wrong');
+      sendTo(p.conn, { t: 'guessResult', ok: false, text });
+    }
+  }
+
+  function addGain(pid, pts, kind) {
+    const g = game.gains.find((x) => x.pid === pid && x.kind === kind);
+    if (g) g.pts += pts; else game.gains.push({ pid, pts, kind });
+  }
+
+  function checkAllGuessed() {
+    if (game.phase !== 'drawing') return;
+    const everyone = () => { const el = eligibleGuessers(); return el.length && el.every((p) => game.guessed.has(p.pid)); };
+    if (everyone()) setTimeout(() => { if (game.phase === 'drawing' && everyone()) endTurn('allGuessed'); }, ms(700));
+  }
+
+  function revealHint() {
+    const hidden = game.letterIdx.filter((i) => game.revealed.indexOf(i) < 0);
+    if (hidden.length <= 1) return;
+    game.revealed.push(hidden[Math.floor(Math.random() * hidden.length)]);
+    FX.play('hint');
+    broadcastState();
+  }
+
+  const isLetter = (ch) => /[\p{L}\p{N}]/u.test(ch);
+  function blanks(revealAll) {
+    if (!game.word) return [];
+    return game.word.text.split('').map((ch, i) => {
+      if (ch === ' ') return ' ';
+      if (!isLetter(ch)) return ch;
+      return revealAll || game.revealed.indexOf(i) >= 0 ? ch.toUpperCase() : '_';
+    });
+  }
+
+  /* ---------------- End of turn ---------------- */
   function endTurn(reason, nameOverride) {
     const d = drawer();
-    const name = esc(nameOverride || (d ? d.name : 'The drawer'));
+    const dname = nameOverride || (d ? d.name : 'The drawer');
     game.endReason = reason;
-    hideRoulette(); hideCountdown();
-    setPhase('turnEnd', TIMING.turnEnd);
-    const nextUp = upcomingDrawer();
-    const sub = nextUp ? 'Next up: ' + nextUp.name : 'That\'s the end of the round';
-    if (reason === 'time') {
-      FX.play('timesUp');
-      stamp('TIME\'S UP!', sub);
+    hideOverlays();
+    const author = game.word && game.word.author ? byPid(game.word.author) : null;
+    if (game.phase === 'drawing' && game.word && settings.authorBonus && author && game.guessed.size > 0) {
+      const b = AUTHOR_BONUS * multiplier();
+      author.score += b; addGain(author.pid, b, 'author');
+    }
+    const ribbon = {
+      time: 'TIME\'S UP!',
+      allGuessed: 'EVERYONE GOT IT!',
+      skipped: dname + ' skipped',
+      hostSkipped: 'The host skipped ' + dname,
+      drawerLeft: dname + ' disconnected'
+    }[reason] || 'Turn over';
+    if (reason === 'time') { FX.play('timesUp'); shakeCanvas(); }
+    else if (reason === 'allGuessed') { FX.play('allGuessed'); FX.confetti(70, 960, 600); }
+    else FX.play('leave');
+    const drew = game.phase === 'drawing' && game.word;
+    if (drew) {
+      showReveal(ribbon, reason, author);
+      setPhase('reveal', T.reveal);
     } else {
-      const text = {
-        skipped: name + ' skipped their turn',
-        hostSkipped: 'The host skipped ' + name,
-        drawerLeft: name + ' disconnected'
-      }[reason] || 'Turn over';
-      FX.play('leave');
-      announce(null, text, sub, true);
+      if (game.word && !game.word.bank) game.word.used = false; // never drawn: it can come round again
+      game.word = null;
+      const next = upcomingDrawer();
+      announce(null, esc(ribbon), next ? 'Next up: ' + next.name : '', true);
+      setPhase('reveal', T.revealShort);
     }
     broadcastState();
+    setTimeout(() => sortScores(true), ms(1200));
+  }
+
+  function showReveal(ribbon, reason, author) {
+    $('revealRibbon').textContent = ribbon;
+    $('revealRibbon').className = 'reveal-ribbon ' + (reason === 'allGuessed' ? 'good' : reason === 'time' ? 'bad' : '');
+    $('revealWord').textContent = game.word.text.toUpperCase();
+    $('revealAuthor').innerHTML = author ? 'Word by ' + av(author, 40) + ' <b>' + esc(author.name) + '</b>' : (game.word.bank ? 'From the word bank' : '');
+    const gains = game.gains.slice().sort((a, b) => b.pts - a.pts);
+    $('revealGains').innerHTML = gains.length
+      ? gains.map((g, i) => {
+        const p = byPid(g.pid);
+        if (!p) return '';
+        const lbl = g.kind === 'draw' ? '✏️' : g.kind === 'author' ? '📝' : '✅';
+        return '<div class="gain" style="animation-delay:' + (0.5 + i * 0.15) + 's">' + av(p, 40) + '<span>' + esc(p.name) + ' ' + lbl + '</span><b>+' + g.pts + '</b></div>';
+      }).join('')
+      : '<div class="no-gains">Nobody got it this time!</div>';
+    const el = $('reveal');
+    el.classList.remove('hidden');
+    const card = el.querySelector('.reveal-card');
+    card.style.animation = 'none'; void card.offsetWidth; card.style.animation = '';
+    gains.forEach((g, i) => setTimeout(() => FX.play('tally'), (500 + i * 150) / SPEED));
   }
 
   function upcomingDrawer() {
@@ -383,25 +624,44 @@
     return null;
   }
 
-  function roundComplete() {
-    FX.play('fanfare');
-    FX.confetti(220);
-    backToLobby(null, 'Round complete!');
-    toast('Everyone\'s had a turn! The host can start another round.', 6000);
+  function finishGame() {
+    hideOverlays();
+    const standings = players.slice().sort((a, b) => b.score - a.score);
+    const best = (key) => {
+      const c = players.filter((p) => p[key] > 0).sort((a, b) => b[key] - a[key])[0];
+      return c ? c.pid : null;
+    };
+    const fastest = players.filter((p) => p.fastest != null).sort((a, b) => a.fastest - b.fastest)[0];
+    game.finalInfo = {
+      standings: standings.map((p) => p.pid),
+      awards: [
+        { title: 'Best Artist', pid: best('drawPts'), detail: 'most drawing points' },
+        { title: 'Best Guesser', pid: best('guessPts'), detail: 'most guessing points' },
+        { title: 'Crowd Favourite', pid: best('loves'), detail: 'most hearts' },
+        { title: 'Quick Draw', pid: fastest ? fastest.pid : null, detail: fastest ? 'fastest guess: ' + (fastest.fastest / 1000).toFixed(1) + 's' : '' }
+      ].filter((a) => a.pid != null)
+    };
+    game.drawerPid = null;
+    game.word = null;
+    pendingCurtainLabel = 'Final scores!';
+    setPhase('final');
+    broadcastState();
+    setTimeout(() => { FX.play('fanfare'); FX.confetti(240); }, ms(1300));
   }
 
-  function backToLobby(msg, curtainLabel) {
-    hideAnnounce(); hideRoulette(); hideCountdown();
+  function backToLobby(msg) {
+    hideOverlays();
     game.paused = false;
     game.drawerPid = null;
-    pendingCurtainLabel = curtainLabel || null;
+    game.word = null;
+    game.guessed = new Map();
     setPhase('lobby');
     if (msg) toast(msg, 5000);
     broadcastState();
   }
 
   function setPaused(on) {
-    if (game.phase === 'lobby' || game.paused === on) return;
+    if (game.phase === 'lobby' || game.phase === 'writing' || game.phase === 'final' || game.paused === on) return;
     if (on) game.pausedRemaining = Math.max(0, game.phaseEndsAt - Date.now());
     else game.phaseEndsAt = Date.now() + game.pausedRemaining;
     game.paused = on;
@@ -414,82 +674,72 @@
     return Math.max(0, game.phaseEndsAt - Date.now());
   }
 
-  // Runs ten times a second: phase deadlines, intro sequence, timer, disconnect rules.
-  let lastClockSec = null;
+  /* ---------------- Clock ---------------- */
+  let lastClockSec = null, roundBannerShown = false, roundBannerDelay = 0, countShown = null;
   function tick() {
     const now = Date.now();
-    if (game.phase !== 'lobby' && !game.paused && game.phaseEndsAt && now >= game.phaseEndsAt) {
-      if (game.phase === 'intro') beginDrawing();
-      else if (game.phase === 'drawing') endTurn('time');
-      else if (game.phase === 'turnEnd') nextTurn(false);
+    if (game.phaseEndsAt && !game.paused && now >= game.phaseEndsAt) {
+      switch (game.phase) {
+        case 'roundIntro': nextTurn(); break;
+        case 'intro': startPick(); break;
+        case 'pick': autoChoose(); break;
+        case 'countdown': beginDrawing(); break;
+        case 'drawing': endTurn('time'); break;
+        case 'reveal': nextTurn(); break;
+      }
+    }
+    if (game.phase === 'roundIntro' && !roundBannerShown && !game.paused && game.phaseTotal - remainingMs() >= ms(roundBannerDelay)) {
+      roundBannerShown = true;
+      showRoundBanner();
     }
     if (game.phase === 'intro') runIntro();
-    // Last ten seconds: a ticking clock and a pulsing edge.
+    if (game.phase === 'countdown') {
+      const elapsed = game.phaseTotal - remainingMs();
+      const n = 3 - Math.floor(elapsed / (game.phaseTotal / 4));
+      const label = n >= 1 ? String(n) : 'GO!';
+      if (label !== countShown) { countShown = label; FX.play(n >= 1 ? 'count' : 'go'); showCountdown(label); }
+    }
     if (game.phase === 'drawing' && !game.paused) {
-      const secs = Math.ceil(remainingMs() / 1000);
+      const rem = remainingMs();
+      const secs = Math.ceil(rem * SPEED / 1000);
       if (secs !== lastClockSec && secs <= 10 && secs > 0) FX.play(secs <= 5 ? 'clockLow' : 'clock');
       lastClockSec = secs;
       $('stage').classList.toggle('urgent', secs <= 5);
+      const frac = 1 - rem / game.phaseTotal;
+      while (game.hintAt.length && frac >= game.hintAt[0]) { game.hintAt.shift(); revealHint(); }
     } else {
       $('stage').classList.remove('urgent');
       lastClockSec = null;
     }
     const d = drawer();
-    if (d && !d.connected && (game.phase === 'drawing' || game.phase === 'intro') && !game.paused && now - d.offSince > DRAWER_GRACE) {
-      endTurn('drawerLeft');
-    }
+    if (d && !d.connected && TURN_ACTIVE.indexOf(game.phase) >= 0 && !game.paused && now - d.offSince > DRAWER_GRACE) endTurn('drawerLeft');
     const h = host();
-    if (h && !h.connected && now - h.offSince > HOST_GRACE) {
-      const next = connectedPlayers()[0];
-      if (next) setHost(next);
-    }
-    if (game.phase === 'lobby') {
-      players.filter((p) => !p.connected && now - p.offSince > LOBBY_DROP).forEach((p) => removePlayer(p, 'left'));
-    }
+    if (h && !h.connected && now - h.offSince > HOST_GRACE) { const next = connectedPlayers()[0]; if (next) setHost(next); }
+    if (game.phase === 'lobby') players.filter((p) => !p.connected && now - p.offSince > LOBBY_DROP).forEach((p) => removePlayer(p, 'left'));
     renderTimer();
   }
   setInterval(tick, 100);
 
-  /* ---------------- Intro sequence ---------------- */
-  let introShown = { turnId: -1, stage: null, num: null };
-  function introStage(elapsed) {
-    const i = game.intro;
-    if (elapsed < i.lead) return 'lead';
-    if (elapsed < i.lead + i.roulette) return 'roulette';
-    if (elapsed < i.lead + i.roulette + i.reveal) return 'reveal';
-    return 'count';
-  }
+  /* ---------------- Intro: roulette and reveal ---------------- */
+  let introShown = { turnId: -1, stage: null };
   function runIntro() {
     const i = game.intro, d = drawer();
     if (!i || !d) return;
     const elapsed = i.total - remainingMs();
-    const stage = introStage(elapsed);
-    if (stage !== introShown.stage) {
-      introShown.stage = stage;
-      if (stage === 'roulette') startRoulette(d, i.roulette);
-      if (stage === 'reveal') {
-        hideRoulette();
-        renderGame();
-        FX.play('reveal');
-        announce(d, '<b>' + esc(d.name) + '</b>\'s turn to draw!', 'Grab your pencils…');
-      }
-      if (stage === 'count') hideAnnounce();
-    }
-    if (stage === 'count') {
-      const step = i.count / 4;
-      const n = 3 - Math.floor((elapsed - i.lead - i.roulette - i.reveal) / step);
-      if (n >= 1 && n !== introShown.num) {
-        introShown.num = n;
-        FX.play('count');
-        showCountdown(String(n));
-      }
-      if (n < 1 && introShown.num !== 0) { introShown.num = 0; FX.play('go'); showCountdown('GO!'); }
+    const stage = elapsed < i.lead ? 'lead' : elapsed < i.lead + i.roulette ? 'roulette' : 'reveal';
+    if (stage === introShown.stage) return;
+    introShown.stage = stage;
+    if (stage === 'roulette') startRoulette(d, i.roulette);
+    if (stage === 'reveal') {
+      hideRoulette();
+      renderGame();
+      FX.play('reveal');
+      announce(d, '<b>' + esc(d.name) + '</b>\'s turn to draw!', 'Round ' + (game.round + 1) + ' of ' + settings.rounds + (multiplier() > 1 ? ' · ×' + multiplier() + ' points' : ''));
     }
   }
 
-  // A row of avatars spins past a frame and lands on the next artist.
   let rouletteRaf = 0;
-  function startRoulette(d, ms) {
+  function startRoulette(d, dur) {
     const ring = connectedPlayers();
     if (ring.length < 2 || ring.indexOf(d) < 0) return;
     const box = $('roulette'), strip = $('rouletteStrip');
@@ -503,7 +753,7 @@
     strip.style.transform = 'translateX(' + (centre - ITEM) + 'px)';
     box.classList.remove('hidden', 'landed');
     void strip.offsetWidth;
-    strip.style.transition = 'transform ' + (ms - 500) + 'ms cubic-bezier(.1,.75,.15,1)';
+    strip.style.transition = 'transform ' + Math.max(100, dur - ms(500)) + 'ms cubic-bezier(.1,.75,.15,1)';
     strip.style.transform = 'translateX(' + (centre - ITEM * targetIndex) + 'px)';
     let lastIdx = -1;
     cancelAnimationFrame(rouletteRaf);
@@ -512,7 +762,7 @@
       const m = new DOMMatrixReadOnly(getComputedStyle(strip).transform);
       const idx = Math.round((centre - m.m41) / ITEM);
       if (idx !== lastIdx) { lastIdx = idx; FX.play('tick'); }
-      if (performance.now() - t0 < ms - 450) rouletteRaf = requestAnimationFrame(watch);
+      if (performance.now() - t0 < dur - ms(450)) rouletteRaf = requestAnimationFrame(watch);
       else box.classList.add('landed');
     })();
   }
@@ -527,15 +777,42 @@
   }
   function hideCountdown() { $('countdown').classList.add('hidden'); }
 
+  function showRoundBanner() {
+    const r = game.round + 1, mult = multiplier();
+    $('rbRound').textContent = r === settings.rounds && settings.rounds > 1 ? 'Final round!' : 'Round ' + r;
+    $('rbMult').textContent = mult === 1 ? 'Normal points' : mult === 2 ? 'Double points!' : 'Triple points!';
+    $('rbMult').className = 'rb-mult m' + mult;
+    $('rbSub').textContent = drawSecs() + ' seconds to draw';
+    const el = $('roundBanner');
+    el.classList.remove('hidden');
+    const card = el.querySelector('.rb-card');
+    card.style.animation = 'none'; void card.offsetWidth; card.style.animation = '';
+    FX.play('roundStart');
+  }
+
+  function hideOverlays() {
+    hideAnnounce(); hideRoulette(); hideCountdown();
+    $('roundBanner').classList.add('hidden');
+    $('choosing').classList.add('hidden');
+    $('reveal').classList.add('hidden');
+  }
+
   /* ---------------- State to phones ---------------- */
   function publicPlayer(p) {
-    return { pid: p.pid, name: p.name, colour: p.colour, face: p.face, connected: p.connected, host: p.pid === hostPid, score: p.score };
+    return {
+      pid: p.pid, name: p.name, colour: p.colour, face: p.face, connected: p.connected, host: p.pid === hostPid,
+      score: p.score, guessed: game.guessed.has(p.pid), wordsDone: !!p.wordsDone
+    };
   }
 
   function stateFor(p) {
     const d = drawer();
-    const next = game.phase === 'turnEnd' ? upcomingDrawer() : null;
-    return {
+    const next = game.phase === 'reveal' ? upcomingDrawer() : null;
+    const w = game.word;
+    const isDrawer = !!d && d.pid === p.pid;
+    const isAuthor = !!w && w.author === p.pid;
+    const showWord = w && (game.phase === 'reveal' || ((isDrawer || isAuthor) && (game.phase === 'countdown' || game.phase === 'drawing')));
+    const s = {
       t: 'state',
       phase: game.phase,
       paused: game.paused,
@@ -543,21 +820,35 @@
       isHost: p.pid === hostPid,
       players: players.map(publicPlayer),
       drawer: d ? publicPlayer(d) : null,
-      isDrawer: !!d && d.pid === p.pid,
+      isDrawer, isAuthor,
       nextDrawer: next ? publicPlayer(next) : null,
-      remaining: game.phase === 'lobby' ? 0 : remainingMs(),
-      drawSeconds: TIMING.drawSeconds,
-      intro: game.phase === 'intro' ? game.intro : null,
+      remaining: remainingMs() * SPEED,
+      phaseTotal: game.phaseTotal * SPEED,
+      speed: SPEED,
+      round: game.round + 1, rounds: settings.rounds, mult: multiplier(), drawSecs: drawSecs(),
+      intro: game.phase === 'intro' && game.intro ? { lead: game.intro.lead * SPEED, roulette: game.intro.roulette * SPEED, total: game.intro.total * SPEED } : null,
       endReason: game.endReason,
       turnId: game.turnId,
       loved: game.loves.has(p.pid),
-      sound: settings.sound
+      sound: settings.sound,
+      settings: settings,
+      labels: { timing: TIMINGS[settings.timing].label, wordMode: WORD_MODES[settings.wordMode] },
+      usingOwnWords: game.usingOwnWords
     };
+    if (game.phase === 'writing') { s.myWords = p.words || []; s.myWordsDone = !!p.wordsDone; s.wordsEach = settings.wordsEach; }
+    if (game.phase === 'pick' && isDrawer) s.choices = (game.choices || []).map((c) => ({ id: c.id, text: c.text, diff: c.diff, pts: BASE[c.diff] * multiplier() }));
+    if (showWord) s.word = w.text;
+    if (w && (game.phase === 'drawing' || game.phase === 'countdown')) { s.blanks = blanks(false); s.diff = w.diff; }
+    if (game.guessed.has(p.pid)) s.myPts = game.guessed.get(p.pid);
+    if (game.phase === 'reveal') {
+      const author = w && w.author ? byPid(w.author) : null;
+      s.reveal = { word: w ? w.text : null, author: author ? author.name : null, gains: game.gains.map((g) => ({ pid: g.pid, pts: g.pts, kind: g.kind })) };
+    }
+    if (game.phase === 'final' && game.finalInfo) s.final = game.finalInfo;
+    return s;
   }
 
-  function sendJoinInfo(id) {
-    sendTo(id, { t: 'joinInfo', taken: takenColours(), full: players.length >= MAX_PLAYERS });
-  }
+  function sendJoinInfo(id) { sendTo(id, { t: 'joinInfo', taken: takenColours(), full: players.length >= MAX_PLAYERS }); }
 
   function broadcastState() {
     conns.forEach((pid, id) => {
@@ -570,106 +861,209 @@
 
   /* ---------------- Rendering ---------------- */
   const CROWN = '<svg class="crown" viewBox="0 0 64 48"><path d="M6 40 L2 10 L20 24 L32 4 L44 24 L62 10 L58 40 Z" fill="#ffd23f" stroke="#b8860b" stroke-width="4" stroke-linejoin="round"/><circle cx="32" cy="30" r="5" fill="#ff5d8f"/></svg>';
-  let shownLobby = null;
-  let pendingCurtainLabel = null;
-  let crownArrived = null;
+  let shownScreen = null, pendingCurtainLabel = null, crownArrived = null;
+  const SCREENS = ['lobby', 'writing', 'game', 'final'];
+  const screenFor = (phase) => (phase === 'lobby' || phase === 'writing' || phase === 'final') ? phase : 'game';
 
   function render() {
-    const wantLobby = game.phase === 'lobby';
-    if (shownLobby === null) applyScreens(wantLobby);
-    else if (wantLobby !== shownLobby) {
-      const label = wantLobby ? (pendingCurtainLabel || '') : 'Let\'s draw!';
+    const want = screenFor(game.phase);
+    if (shownScreen === null) applyScreen(want);
+    else if (want !== shownScreen) {
+      const label = pendingCurtainLabel || { writing: 'Get writing!', game: 'Let\'s draw!', final: 'Final scores!', lobby: '' }[want];
       pendingCurtainLabel = null;
-      shownLobby = wantLobby;
-      FX.curtain(() => { applyScreens(wantLobby); renderBody(); }, label);
+      shownScreen = want;
+      FX.curtain(() => { applyScreen(want); renderBody(); }, label);
     }
     $('pausedOverlay').classList.toggle('hidden', !game.paused);
     renderBody();
   }
-  function applyScreens(lobby) {
-    shownLobby = lobby;
-    $('lobby').classList.toggle('hidden', !lobby);
-    $('game').classList.toggle('hidden', lobby);
-    $('stage').classList.toggle('in-lobby', lobby);
+  function applyScreen(name) {
+    shownScreen = name;
+    SCREENS.forEach((s) => $(s).classList.toggle('hidden', s !== name));
+    $('stage').classList.toggle('in-lobby', name === 'lobby' || name === 'writing');
   }
   function renderBody() {
     if (!$('lobby').classList.contains('hidden')) renderLobby();
+    if (!$('writing').classList.contains('hidden')) renderWriting();
     if (!$('game').classList.contains('hidden')) renderGame();
+    if (!$('final').classList.contains('hidden')) renderFinal();
   }
 
-  const slotEls = [];
-  function renderLobby() {
-    const box = $('slots');
-    if (!slotEls.length) {
+  function renderSlots(container, els, contentFor) {
+    if (!els.length) {
       for (let i = 0; i < MAX_PLAYERS; i++) {
         const el = document.createElement('div');
         el.className = 'slot';
-        box.appendChild(el);
-        slotEls.push(el);
+        container.appendChild(el);
+        els.push(el);
       }
     }
     let firstEmpty = true;
-    slotEls.forEach((el, i) => {
+    els.forEach((el, i) => {
       const p = players[i];
       if (!p) {
-        if (el.dataset.key !== 'empty' + firstEmpty) {
+        const k = 'empty' + firstEmpty;
+        if (el.dataset.key !== k) {
           el.className = 'slot';
           el.style.animation = '';
           el.innerHTML = firstEmpty ? '<span class="join-now">Join now!</span>' : '';
-          el.dataset.key = 'empty' + firstEmpty;
+          el.dataset.key = k;
         }
         firstEmpty = false;
         return;
       }
-      const isHostP = p.pid === hostPid;
-      const key = [p.pid, p.name, p.colour, p.face, p.connected, isHostP].join(':');
-      if (el.dataset.key === key) return;
+      const c = contentFor(p);
+      if (el.dataset.key === c.key) return;
       const isNew = !el.dataset.key || el.dataset.key.split(':')[0] !== String(p.pid);
-      el.dataset.key = key;
-      el.className = 'slot filled' + (p.connected ? '' : ' offline');
+      el.dataset.key = c.key;
+      el.className = 'slot filled' + (p.connected ? '' : ' offline') + (c.cls ? ' ' + c.cls : '');
       el.style.animation = isNew ? '' : 'none';
-      el.innerHTML = av(p, 170) +
-        '<div class="name">' + esc(p.name) + '</div>' +
-        (p.connected ? '' : '<div class="status">Reconnecting…</div>') +
-        (isHostP ? CROWN : '');
-      if (isHostP && crownArrived === p.pid) {
-        const c = el.querySelector('.crown');
-        if (c) c.classList.add('arrive');
+      el.innerHTML = c.html;
+      if (p.pid === hostPid && crownArrived === p.pid) {
+        const cr = el.querySelector('.crown');
+        if (cr) cr.classList.add('arrive');
         crownArrived = null;
       }
+    });
+  }
+
+  const slotEls = [];
+  function renderLobby() {
+    renderSlots($('slots'), slotEls, (p) => {
+      const isHostP = p.pid === hostPid;
+      return {
+        key: [p.pid, p.name, p.colour, p.face, p.connected, isHostP].join(':'),
+        html: av(p, 170) + '<div class="name">' + esc(p.name) + '</div>' +
+          (p.connected ? '' : '<div class="status">Reconnecting…</div>') + (isHostP ? CROWN : '')
+      };
     });
     $('playerCount').textContent = players.length + '/' + MAX_PLAYERS;
     const h = host();
     let status;
     if (!players.length) status = 'Scan the code with your phone camera to join';
-    else if (players.length === 1) status = 'Waiting for more players… <b>' + esc(h ? h.name : '') + '</b> can start a practice round';
+    else if (players.length === 1) status = 'Waiting for more players… <b>' + esc(h ? h.name : '') + '</b> can start a practice game';
     else status = '<b>' + esc(h ? h.name : '') + '</b> can start the game from their phone';
     $('lobbyStatus').innerHTML = status;
+    const words = settings.wordMode === 'bank' ? 'Built-in words' : WORD_MODES[settings.wordMode] + ' · ' + settings.wordsEach + ' each';
+    $('settingsSummary').innerHTML =
+      '<span>🔁 ' + settings.rounds + ' round' + (settings.rounds > 1 ? 's' : '') + '</span>' +
+      '<span>⏱️ ' + TIMINGS[settings.timing].label + '</span>' +
+      '<span>📝 ' + esc(words) + '</span>' +
+      (settings.hints ? '<span>💡 Letter hints</span>' : '');
   }
 
-  let drawerKey = '';
-  // During the roulette the next artist is a secret.
+  const writeEls = [];
+  function renderWriting() {
+    renderSlots($('writeSlots'), writeEls, (p) => ({
+      key: [p.pid, p.wordsDone, p.connected].join(':'),
+      cls: p.wordsDone ? 'done' : 'busy',
+      html: av(p, 150) + '<div class="name">' + esc(p.name) + '</div>' +
+        (p.wordsDone ? '<div class="tick">✓ Ready</div>' : '<div class="status writing-dots">Writing<i>.</i><i>.</i><i>.</i></div>')
+    }));
+    const cp = connectedPlayers();
+    const ready = cp.filter((p) => p.wordsDone).length;
+    const h = host();
+    $('writeSub').textContent = 'Write ' + settings.wordsEach + ' words on your phone for the others to draw. Don\'t let anyone see!';
+    $('writeStatus').innerHTML = ready + ' of ' + cp.length + ' ready' +
+      (ready < cp.length && h ? ' · <b>' + esc(h.name) + '</b> can start without waiting' : '');
+  }
+
+  // Score list: one row per player, re-ordered with a slide when places change.
+  const rowEls = new Map();
+  let scoreOrder = [];
+  function renderScoreList(d) {
+    const box = $('scoreList');
+    if (scoreOrder.length !== players.length || scoreOrder.some((pid) => !byPid(pid))) {
+      scoreOrder = players.slice().sort((a, b) => b.score - a.score).map((p) => p.pid);
+    }
+    players.forEach((p) => {
+      let el = rowEls.get(p.pid);
+      if (!el) { el = document.createElement('div'); rowEls.set(p.pid, el); }
+      const guessed = game.guessed.has(p.pid);
+      const isD = d && p.pid === d.pid;
+      const isAuthor = game.word && game.word.author === p.pid && game.phase === 'drawing';
+      const html = av(p, 52) + '<span class="nm">' + esc(p.name) + (p.pid === hostPid ? ' <small>👑</small>' : '') + '</span>' +
+        '<span class="pts">' + p.score + '</span>' +
+        (isD ? '<span class="pencil">✏️</span>' : guessed ? '<span class="pencil">✅</span>' : isAuthor ? '<span class="pencil">📝</span>' : '');
+      const bump = el.dataset.score != null && +el.dataset.score !== p.score;
+      el.dataset.score = p.score;
+      if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+      el.className = 'score-row' + (isD ? ' drawer' : '') + (guessed ? ' got' : '') + (p.connected ? '' : ' offline');
+      if (bump) { void el.offsetWidth; el.classList.add('bump'); }
+    });
+    for (const [pid, el] of rowEls) if (!byPid(pid)) { el.remove(); rowEls.delete(pid); }
+    scoreOrder.forEach((pid) => { const el = rowEls.get(pid); if (el && el.parentNode !== box) box.appendChild(el); });
+  }
+  function sortScores(animate) {
+    const box = $('scoreList');
+    const first = new Map();
+    rowEls.forEach((el, pid) => first.set(pid, el.getBoundingClientRect().top));
+    scoreOrder = players.slice().sort((a, b) => b.score - a.score).map((p) => p.pid);
+    scoreOrder.forEach((pid) => { const el = rowEls.get(pid); if (el) box.appendChild(el); });
+    if (!animate) return;
+    const scale = $('stage').getBoundingClientRect().height / 1080 || 1;
+    rowEls.forEach((el, pid) => {
+      const dy = (first.get(pid) - el.getBoundingClientRect().top) / scale;
+      if (!dy) return;
+      el.style.transition = 'none';
+      el.style.transform = 'translateY(' + dy + 'px)';
+      void el.offsetWidth;
+      el.style.transition = 'transform .7s cubic-bezier(.3,1.3,.5,1)';
+      el.style.transform = '';
+    });
+  }
+
   function drawerRevealed() {
-    return game.phase !== 'intro' || introShown.stage === 'reveal' || introShown.stage === 'count' || !game.intro || !game.intro.roulette;
+    return game.phase !== 'intro' || introShown.stage === 'reveal' || !game.intro || !game.intro.roulette;
   }
   function renderGame() {
     const d = drawerRevealed() ? drawer() : null;
-    $('scoreList').innerHTML = players.map((p) =>
-      '<div class="score-row' + (d && p.pid === d.pid ? ' drawer' : '') + (p.connected ? '' : ' offline') + '">' +
-      av(p, 52) +
-      '<span class="nm">' + esc(p.name) + (p.pid === hostPid ? ' <small>👑</small>' : '') + '</span><span class="pts">' + p.score + '</span>' +
-      (d && p.pid === d.pid ? '<span class="pencil">✏️</span>' : '') + '</div>').join('');
-    const key = d ? d.pid + ':' + game.turnId : 'none:' + game.turnId;
-    if (key !== drawerKey) {
-      drawerKey = key;
-      const tag = $('drawerTag');
-      tag.innerHTML = d ? av(d, 76) + '<span><b>' + esc(d.name) + '</b> is drawing</span>' : '<span>Picking an artist…</span>';
+    renderScoreList(d);
+    const tag = $('drawerTag');
+    const html = d ? av(d, 76) + '<span><b>' + esc(d.name) + '</b> is drawing</span>' :
+      game.phase === 'roundIntro' ? '<span>Round ' + (game.round + 1) + ' of ' + settings.rounds + '</span>' : '<span>Picking an artist…</span>';
+    if (tag.dataset.html !== html) {
+      tag.dataset.html = html;
+      tag.innerHTML = html;
       tag.classList.remove('slide'); void tag.offsetWidth; tag.classList.add('slide');
     }
-    $('wordBlanks').textContent = 'Draw anything!';
-    $('wordBlanks').classList.add('free');
+    const wb = $('wordBlanks');
+    if (game.word && (game.phase === 'drawing' || game.phase === 'countdown' || game.phase === 'reveal')) {
+      const all = game.phase === 'reveal';
+      wb.classList.remove('free');
+      wb.classList.toggle('long', game.word.text.length > 11 && game.word.text.length <= 18);
+      wb.classList.toggle('xlong', game.word.text.length > 18);
+      wb.innerHTML = blanks(all).map((c) => c === ' ' ? '<i class="gap"></i>' : '<i' + (c !== '_' ? ' class="shown"' : '') + '>' + esc(c === '_' ? '' : c) + '</i>').join('');
+      $('wordMeta').innerHTML = all ? '' : '<span class="diff ' + game.word.diff + '">' + game.word.diff + '</span> ' + game.letterIdx.length + ' letters' +
+        (multiplier() > 1 ? ' <span class="mult">×' + multiplier() + '</span>' : '');
+    } else {
+      wb.classList.add('free');
+      wb.textContent = game.phase === 'pick' ? 'Choosing a word…' : 'Round ' + (game.round + 1) + ' of ' + settings.rounds;
+      $('wordMeta').innerHTML = multiplier() > 1 ? '<span class="mult">×' + multiplier() + ' points</span>' : '';
+    }
+    renderFeed();
     renderLoves();
     renderTimer();
+  }
+
+  let feedKey = '';
+  function renderFeed() {
+    const f = game.feed;
+    const key = game.turnId + ':' + game.phase + ':' + f.length;
+    if (key === feedKey) return;
+    feedKey = key;
+    const box = $('feed');
+    if (!f.length) {
+      box.innerHTML = '<div class="feed-empty">' + (game.phase === 'drawing' ? 'Type your guesses on your phone!' : '') + '</div>';
+      return;
+    }
+    box.innerHTML = f.slice(-11).map((e, i, arr) => {
+      const p = byPid(e.pid);
+      const avh = p ? av(p, 40) : '';
+      const fresh = i === arr.length - 1 ? ' fresh' : '';
+      if (e.kind === 'correct') return '<div class="fe correct' + fresh + '">' + avh + '<span>' + esc(e.text) + '</span><b>+' + e.pts + '</b></div>';
+      return '<div class="fe' + fresh + '">' + avh + '<span><small>' + esc(p ? p.name : '') + '</small>' + esc(e.text) + '</span></div>';
+    }).join('');
   }
 
   let shownLoves = -1;
@@ -677,19 +1071,43 @@
     const n = game.loves.size;
     const el = $('loves');
     el.textContent = '❤️ ' + n;
-    el.classList.toggle('hidden', n === 0 || game.phase === 'lobby');
+    el.classList.toggle('hidden', n === 0 || !inGame());
     if (n !== shownLoves) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
     shownLoves = n;
   }
 
   function renderTimer() {
-    if (game.phase === 'lobby') return;
-    const total = TIMING.drawSeconds * 1000;
-    const rem = game.phase === 'drawing' ? remainingMs() : (game.phase === 'intro' ? total : 0);
+    if (!inGame()) return;
+    const total = drawSecs() * 1000;
+    const rem = game.phase === 'drawing' ? remainingMs() * SPEED : (game.phase === 'reveal' ? 0 : total);
     const secs = Math.ceil(rem / 1000);
     $('timerText').textContent = secs;
     $('timerArc').style.strokeDashoffset = (276.46 * (1 - rem / total)).toFixed(1);
     $('timer').classList.toggle('low', game.phase === 'drawing' && secs <= 10);
+  }
+
+  let finalKey = '';
+  function renderFinal() {
+    const f = game.finalInfo;
+    if (!f) return;
+    const key = JSON.stringify(f) + players.map((p) => p.pid).join(',');
+    if (key !== finalKey) {
+      finalKey = key;
+      const standings = f.standings.map(byPid).filter(Boolean);
+      const w = standings[0];
+      const tied = standings.filter((p) => w && p.score === w.score && p !== w);
+      const label = tied.length ? 'ties for the win with ' + tied.map((p) => esc(p.name)).join(' & ') + '!' : 'wins Doodle Night!';
+      $('finalWinner').innerHTML = w ? CROWN + av(w, 260) + '<div class="fw-name">' + esc(w.name) + '</div><div class="fw-pts">' + w.score + ' points</div><div class="fw-label">' + label + '</div>' : '';
+      $('finalList').innerHTML = standings.map((p, i) =>
+        '<div class="fl-row" style="animation-delay:' + (0.6 + (standings.length - i) * 0.18) + 's"><span class="pos">' + (1 + standings.filter((q) => q.score > p.score).length) + '</span>' + av(p, 50) +
+        '<span class="nm">' + esc(p.name) + '</span><b>' + p.score + '</b></div>').join('');
+      $('finalAwards').innerHTML = f.awards.map((a, i) => {
+        const p = byPid(a.pid);
+        return p ? '<div class="award" style="animation-delay:' + (1.6 + i * 0.25) + 's"><div class="aw-title">' + esc(a.title) + '</div>' + av(p, 56) + '<div class="aw-name">' + esc(p.name) + '</div><div class="aw-detail">' + esc(a.detail) + '</div></div>' : '';
+      }).join('');
+    }
+    const h = host();
+    $('finalStatus').innerHTML = h ? '<b>' + esc(h.name) + '</b> can play again or go back to the lobby' : '';
   }
 
   /* ---------------- Overlays ---------------- */
@@ -703,29 +1121,26 @@
     card.style.animation = 'none'; void card.offsetWidth; card.style.animation = '';
     el.classList.toggle('low', !!low);
   }
-  function stamp(text, sub) {
-    announce(null, text, sub, true);
-    $('announce').classList.add('stamped');
+  function shakeCanvas() {
     const card = document.querySelector('.canvas-card');
     card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
   }
   function hideAnnounce() { $('announce').classList.add('hidden'); }
 
-  function toast(msg, ms) {
+  function toast(msg, dur) {
     const box = $('toasts');
     while (box.children.length >= 3) box.removeChild(box.firstChild);
     const el = document.createElement('div');
     el.className = 'toast';
     el.textContent = msg;
     box.appendChild(el);
-    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 450); }, ms || 3200);
+    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 450); }, dur || 3200);
   }
 
   /* ---------------- Layout ---------------- */
   function fit() {
     const s = Math.min(innerWidth / 1920, innerHeight / 1080);
-    const st = $('stage');
-    st.style.transform = 'translate(' + ((innerWidth - 1920 * s) / 2) + 'px,' + ((innerHeight - 1080 * s) / 2) + 'px) scale(' + s + ')';
+    $('stage').style.transform = 'translate(' + ((innerWidth - 1920 * s) / 2) + 'px,' + ((innerHeight - 1080 * s) / 2) + 'px) scale(' + s + ')';
     const dpr = window.devicePixelRatio || 1;
     const pw = Math.min(1600, 704 * s * dpr);
     surface.setPixelSize(pw, pw * DN.CANVAS_H / DN.CANVAS_W);
@@ -791,5 +1206,5 @@
   render();
   loadInfo();
   connect();
-  window.__dn = { players: () => players, game, surface, settings }; // handy for debugging
+  window.__dn = { players: () => players, game, surface, settings, pool: () => pool };
 })();

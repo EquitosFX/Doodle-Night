@@ -15,6 +15,16 @@ A drawing-and-guessing party game for the NVIDIA Shield TV (and Google TV), play
 - **Tension and finish:** a ticking clock and red pulsing edge in the final seconds, a TIME'S UP stamp with a screen shake, and confetti with a fanfare when the round ends.
 - **Sound:** all sound effects are generated in the app, so no audio files are needed.
 
+## Phase 2: the actual game
+
+- **Host settings:** rounds (1–5), drawing time (Classic 75/60/45s, Relaxed 90s or Quick 45s), word source (your own words, your words mixed with built-in ones, or built-in only), how many words each player writes (2–6), letter hints, wrong guesses shown on the TV, a bonus for the word's writer, and a family-friendly filter.
+- **Writing:** each player secretly writes their words on their phone and marks each one Easy, Medium or Hard. The TV ticks people off as they finish, and the host can start without waiting. Your own words need 3 or more players; with fewer, the game uses the 511-word built-in bank.
+- **Each turn:** roulette → "X's turn" → the artist picks one of 3 cards (Easy/Medium/Hard, never their own word) → 3-2-1-GO → draw.
+- **Guessing:** guessers type on their phones. Matching ignores capitals, punctuation, accents, "a/an/the" and plurals. A near miss gets a private "So close!". Wrong guesses show in the TV feed, and correct ones show as "Sam got it!" without giving the word away. Letters are revealed at 50% and 75% of the time. The word's writer can't guess it and gets a bonus if someone else does.
+- **Scoring:** guessers get 100/150/200 for Easy/Medium/Hard, scaled by how much time was left (never below 25%). The artist gets half that for each correct guess. Points are ×2 in round 2 and ×3 from round 3. The turn ends early when everyone has guessed.
+- **End of turn:** the word is revealed with who wrote it and who scored what, then the scoreboard re-sorts itself.
+- **Final scores:** winner (ties are handled), standings, and Best Artist, Best Guesser, Crowd Favourite and Quick Draw awards. The host can play again or go back to the lobby.
+
 ## Install on the Shield
 
 Every push to `main` builds a signed APK and publishes it as the **latest** release. Download `doodle-night.apk` from the repo's Releases page and sideload it (for example with Downloader or Send Files to TV). Each new build installs over the old one.
@@ -41,8 +51,8 @@ Open `http://localhost:8080/tv/` as the TV, and open `http://<computer-ip>:8080/
 
 ## Build phases
 
-1. **Connection, lobby and live drawing**, plus transitions, reactions and host handover (this build)
-2. Word writing, typed guessing, scoring and rounds
+1. **Connection, lobby and live drawing**, plus transitions, reactions and host handover
+2. **Word writing, typed guessing, scoring and rounds** (this build)
 3. Awards, gallery, sounds and polish
 
 Signing uses the fixed key in `app/debug.keystore` (password `android`), so updates install over the top. That's fine for personal sideloading but not for publishing to a store.

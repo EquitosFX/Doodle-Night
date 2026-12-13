@@ -26,8 +26,32 @@
         <h2>Players <span id="playerCount">0/10</span></h2>
       </div>
       <div id="slots" class="slots"></div>
+      <div id="settingsSummary" class="settings-summary"></div>
       <div id="lobbyStatus" class="lobby-status">Waiting for players to join…</div>
     </div>
+  </section>
+
+  <!-- Writing secret words -->
+  <section id="writing" class="screen hidden">
+    <div class="write-head">
+      <h1>Write your secret words!</h1>
+      <p id="writeSub">Type words on your phone for the others to draw. Don't let anyone see!</p>
+    </div>
+    <div id="writeSlots" class="slots write-slots"></div>
+    <div id="writeStatus" class="lobby-status"></div>
+  </section>
+
+  <!-- Final scores -->
+  <section id="final" class="screen hidden">
+    <h1 class="final-title">Final scores</h1>
+    <div class="final-body">
+      <div id="finalWinner" class="final-winner"></div>
+      <div class="final-right">
+        <div id="finalList" class="final-list"></div>
+        <div id="finalAwards" class="final-awards"></div>
+      </div>
+    </div>
+    <div id="finalStatus" class="lobby-status final-status"></div>
   </section>
 
   <!-- Game -->
@@ -39,7 +63,10 @@
     <main class="centre">
       <div class="topbar">
         <div id="drawerTag" class="drawer-tag"></div>
-        <div id="wordBlanks" class="word-blanks"></div>
+        <div class="word-box">
+          <div id="wordBlanks" class="word-blanks"></div>
+          <div id="wordMeta" class="word-meta"></div>
+        </div>
         <div class="timer" id="timer">
           <svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="44"/><circle id="timerArc" class="arc" cx="50" cy="50" r="44"/></svg>
           <span id="timerText">75</span>
@@ -49,7 +76,7 @@
     </main>
     <aside class="side right">
       <div class="panel-title">Guesses</div>
-      <div id="feed" class="feed"><div class="feed-empty">Typed guesses will show up here in the next build.</div></div>
+      <div id="feed" class="feed"></div>
     </aside>
   </section>
 
@@ -63,6 +90,33 @@
   </div>
 
   <div id="countdown" class="countdown hidden"></div>
+
+  <!-- Round banner -->
+  <div id="roundBanner" class="round-banner hidden">
+    <div class="rb-card">
+      <div id="rbRound" class="rb-round"></div>
+      <div id="rbMult" class="rb-mult"></div>
+      <div id="rbSub" class="rb-sub"></div>
+    </div>
+  </div>
+
+  <!-- Word choice (drawer picks on their phone) -->
+  <div id="choosing" class="choosing hidden">
+    <div id="choosingAvatar"></div>
+    <div id="choosingText" class="choosing-text"></div>
+    <div class="cards-fan"><div class="cardback c1"></div><div class="cardback c2"></div><div class="cardback c3"></div></div>
+  </div>
+
+  <!-- End of turn: the word, who wrote it, who scored -->
+  <div id="reveal" class="reveal hidden">
+    <div class="reveal-card">
+      <div id="revealRibbon" class="reveal-ribbon"></div>
+      <div class="reveal-label">The word was</div>
+      <div id="revealWord" class="reveal-word"></div>
+      <div id="revealAuthor" class="reveal-author"></div>
+      <div id="revealGains" class="reveal-gains"></div>
+    </div>
+  </div>
 
   <!-- Big announcement overlay -->
   <div id="announce" class="announce hidden">
@@ -92,11 +146,12 @@
     <div id="curtainLabel" class="curtain-label"></div>
   </div>
 
-  <div class="build-tag">Phase 1 test build</div>
+  <div class="build-tag">Phase 2 test build</div>
 </div>
 <script src="/lib/qrcode.js"></script>
 <script src="/shared.js"></script>
 <script src="/tv/fx.js"></script>
+<script src="/tv/words.js"></script>
 <script src="/tv/tv.js"></script>
 </body>
 </html>

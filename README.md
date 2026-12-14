@@ -34,6 +34,16 @@ A drawing-and-guessing party game for the NVIDIA Shield TV (and Google TV), play
 - **Volume:** music and sound effects each have Off, Low, Medium and High, set from the host's phone or the remote. Settings are remembered on the TV.
 - **Remote menu:** press OK or Back on the Shield remote to start, pause, skip, open the gallery, play again, change volumes, end the game or exit, without a phone.
 
+## Characters, music and extras
+
+- **Characters:** 16 colours, 12 faces, 12 hats (cap, beanie, party hat, top hat, bow, headphones, flower, horns, halo, cowboy, wizard, antenna) and 8 extras (moustache, glasses, freckles, beard, eye patch, plaster, monocle, bow tie). The join screen has a live preview and a 🎲 Surprise me button. You can change your look any time in the lobby.
+- **Music styles:** Party, Chill (lo-fi), Arcade (chiptune), Funky (disco) or Shuffle. Each has lobby, drawing and finale versions. Set it from the host's phone or the remote.
+- **Lobby emotes:** tap 👋 😂 🎉 😎 🙈 💃 on your phone and your character jumps on the TV.
+- **Shape tools:** the drawing toolbar has a shape button. Tap it again to switch between straight line, rectangle and circle, then drag to draw with a live preview.
+- **First and streaks:** the first correct guess gets a 🥇 bonus (25 × the round's multiplier). Guessing several in a row shows a 🔥 streak on the scoreboard and earns the On Fire award.
+- **Artist's counter:** while drawing, the artist sees how many have guessed it (e.g. 1/3 ✓).
+- **Smoother motion:** overlays fade out, phone screens slide in, and the timer ring and word line animate.
+
 ## Updating from inside the app
 
 Like Skyfall, Doodle Night checks GitHub for a newer build each time it opens (at most once every 10 minutes). When one is available, a banner appears in the lobby. Press OK on the remote and choose **Update to build N**, or the host taps **Update the TV app** on their phone. It downloads with a progress bar, checks the file, and Android asks you to confirm the install. The first time, Android asks you to allow Doodle Night to install apps. Allow it and press Back, and the update carries on. Updates are only offered in the lobby or on the final scores, never mid-game.

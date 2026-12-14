@@ -139,16 +139,54 @@
       lead: [76, 0, 79, 0, 84, 0, 0, 0, 79, 0, 84, 0, 88, 0, 0, 0,  77, 0, 81, 0, 84, 0, 0, 0, 81, 0, 84, 0, 89, 0, 0, 0,
         79, 0, 83, 0, 86, 0, 0, 0, 83, 0, 86, 0, 91, 0, 0, 0,  88, 0, 0, 0, 84, 0, 0, 0, 79, 0, 0, 0, 72, 0, 0, 0] }
   };
+  // More styles: each has a lobby tune; the drawing and finale versions are derived from it.
+  const STYLE_BASES = {
+    // Mellow lo-fi: Fmaj7 - Em7 - Dm7 - Cmaj7
+    chill: { bpm: 80, chords: [[41, 57, 60, 64], [40, 55, 59, 62], [38, 53, 57, 60], [36, 52, 55, 59]],
+      arp: [1, 0, 0, 2, 0, 0, 3, 0, 1, 0, 0, 3, 0, 2, 0, 0], arpType: 'sine', arpVol: 0.12, arpOct: 12,
+      bass: [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0], bassType: 'sine', kick: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0],
+      hat: [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0], snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0], leadType: 'sine', leadVol: 0.1,
+      lead: [76, 0, 0, 0, 74, 0, 72, 0, 0, 0, 0, 0, 69, 0, 0, 0, 71, 0, 0, 0, 72, 0, 74, 0, 0, 0, 0, 0, 67, 0, 0, 0,
+        72, 0, 0, 0, 69, 0, 65, 0, 0, 0, 0, 0, 64, 0, 0, 0, 67, 0, 0, 0, 71, 0, 74, 0, 0, 0, 72, 0, 0, 0, 0, 0] },
+    // Retro arcade chiptune: Am - F - C - G
+    arcade: { bpm: 138, chords: [[45, 57, 60, 64], [41, 57, 60, 65], [48, 60, 64, 67], [43, 55, 59, 62]],
+      arp: [1, 2, 3, 2, 1, 2, 3, 2, 1, 2, 3, 2, 1, 2, 3, 2], arpType: 'square', arpVol: 0.04, arpOct: 12,
+      bass: [1, 0, 2, 0, 1, 0, 2, 0, 1, 0, 2, 0, 1, 0, 2, 0], bassType: 'square', bassVol: 0.16,
+      kick: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], hat: [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0], snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1],
+      leadType: 'square', leadVol: 0.055,
+      lead: [81, 0, 79, 0, 76, 0, 79, 0, 81, 0, 84, 0, 83, 0, 79, 0, 77, 0, 76, 0, 72, 0, 76, 0, 77, 0, 81, 0, 79, 0, 0, 0,
+        76, 0, 79, 0, 84, 0, 83, 0, 79, 0, 76, 0, 72, 0, 74, 0, 74, 0, 71, 0, 67, 0, 71, 0, 74, 0, 79, 0, 77, 0, 74, 0] },
+    // Funky disco: Dm7 - G7 - Cmaj7 - A7
+    funky: { bpm: 116, chords: [[38, 53, 57, 60], [43, 55, 59, 65], [36, 52, 55, 59], [45, 55, 61, 64]],
+      arp: [0, 0, 0, 4, 0, 0, 4, 0, 0, 4, 0, 0, 0, 0, 4, 0], arpType: 'square', arpVol: 0.035, arpOct: 12,
+      bass: [1, 0, 2, 0, 1, 0, 2, 1, 0, 1, 2, 0, 1, 2, 0, 2], bassType: 'triangle', bassVol: 0.34,
+      kick: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], hat: [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1], snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+      leadType: 'triangle', leadVol: 0.13,
+      lead: [74, 0, 0, 77, 0, 74, 0, 72, 0, 0, 69, 0, 72, 0, 74, 0, 71, 0, 0, 74, 0, 77, 0, 79, 0, 0, 77, 0, 74, 0, 0, 0,
+        76, 0, 0, 79, 0, 76, 0, 74, 0, 0, 71, 0, 72, 0, 76, 0, 73, 0, 0, 76, 0, 79, 0, 81, 0, 79, 0, 76, 0, 73, 0, 0] }
+  };
+  function derive(base, mood) {
+    if (mood === 'game') return Object.assign({}, base, { bpm: Math.round(base.bpm * 0.88), lead: null, hat: base.hat.map((h, i) => (i % 8 === 2 ? h : 0)) });
+    if (mood === 'final') return Object.assign({}, base, { bpm: Math.round(base.bpm * 1.12) });
+    return base;
+  }
+  const STYLES = { party: TRACKS };
+  Object.keys(STYLE_BASES).forEach((k) => { STYLES[k] = { lobby: derive(STYLE_BASES[k], 'lobby'), game: derive(STYLE_BASES[k], 'game'), final: derive(STYLE_BASES[k], 'final') }; });
+  const STYLE_KEYS = Object.keys(STYLES);
+  let musicStyle = 'party', playingStyle = 'party';
+
   let track = null, trackName = "none", seqStep = 0, nextTime = 0, seqTimer = null, duck = false;
 
   function scheduleStep(tr, s, t) {
     const bar = Math.floor(s / 16) % tr.chords.length, i = s % 16, chord = tr.chords[bar];
     const sixteenth = 60 / tr.bpm / 4;
-    if (tr.bass[i]) tone(midi(chord[0]), sixteenth * 2.6, { at: t, type: 'triangle', vol: 0.32, music: true });
-    if (tr.arp[i]) tone(midi(chord[tr.arp[i]] + tr.arpOct), sixteenth * 1.6, { at: t, type: tr.arpType, vol: tr.arpVol, music: true });
+    if (tr.bass[i]) tone(midi(chord[0] + (tr.bass[i] === 2 ? 12 : 0)), sixteenth * 2.6, { at: t, type: tr.bassType || 'triangle', vol: tr.bassVol || 0.32, music: true });
+    if (tr.arp[i] === 4) [1, 2, 3].forEach((k) => tone(midi(chord[k] + tr.arpOct), sixteenth * 1.4, { at: t, type: tr.arpType, vol: tr.arpVol, music: true }));
+    else if (tr.arp[i]) tone(midi(chord[tr.arp[i]] + tr.arpOct), sixteenth * 1.6, { at: t, type: tr.arpType, vol: tr.arpVol, music: true });
     if (tr.kick[i]) tone(120, 0.12, { at: t, type: 'sine', vol: 0.4, to: 45, music: true });
     if (tr.hat[i]) noise(0.04, { at: t, from: 7000, to: 9000, vol: 0.06, music: true });
-    if (tr.lead) { const n = tr.lead[s % tr.lead.length]; if (n) tone(midi(n), sixteenth * 1.8, { at: t, type: 'triangle', vol: 0.12, music: true }); }
+    if (tr.snare && tr.snare[i]) noise(0.12, { at: t, from: 1200, to: 2600, vol: 0.12, music: true });
+    if (tr.lead) { const n = tr.lead[s % tr.lead.length]; if (n) tone(midi(n), sixteenth * 1.8, { at: t, type: tr.leadType || 'triangle', vol: tr.leadVol || 0.12, music: true }); }
   }
   function sequencer() {
     if (!ctx || !track || appHidden) return;
@@ -158,9 +196,18 @@
       seqStep++;
     }
   }
+  function setMusicStyle(style) {
+    if (!STYLES[style] && style !== 'shuffle') style = 'party';
+    if (style === musicStyle) return;
+    musicStyle = style;
+    const current = trackName;
+    trackName = 'none';
+    if (current !== 'none') setMusic(current);
+  }
   function setMusic(name) {
     if (name === trackName) return;
     trackName = name;
+    playingStyle = musicStyle === 'shuffle' ? STYLE_KEYS[Math.floor(Math.random() * STYLE_KEYS.length)] : musicStyle;
     const c = ac();
     if (!c) return;
     const t = c.currentTime;
@@ -169,7 +216,7 @@
     musicBus.gain.setTargetAtTime(0, t, 0.12);
     setTimeout(() => {
       if (trackName !== name) return;
-      track = TRACKS[name] || null;
+      track = (STYLES[playingStyle] || TRACKS)[name] || null;
       seqStep = 0;
       nextTime = ctx.currentTime + 0.05;
       musicBus.gain.cancelScheduledValues(ctx.currentTime);
@@ -267,5 +314,19 @@
     while (layer.children.length > 40) layer.removeChild(layer.firstChild);
   }
 
-  global.FX = { setAppHidden, play, setVolumes, setMusic, setDuck, confetti, curtain, floatReaction };
+  function floatAt(emoji, x, y) {
+    const layer = document.getElementById('reactions');
+    const el = document.createElement('div');
+    el.className = 'reaction emote';
+    el.style.left = (x - 38) + 'px';
+    el.style.top = (y - 40) + 'px';
+    el.style.bottom = 'auto';
+    el.style.setProperty('--drift', ((Math.random() - 0.5) * 60).toFixed(0) + 'px');
+    el.style.setProperty('--tilt', ((Math.random() - 0.5) * 30).toFixed(0) + 'deg');
+    el.innerHTML = '<span class="e">' + emoji + '</span>';
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), 2000);
+  }
+
+  global.FX = { floatAt, setMusicStyle, setAppHidden, play, setVolumes, setMusic, setDuck, confetti, curtain, floatReaction };
 })(window);

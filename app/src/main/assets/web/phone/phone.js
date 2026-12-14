@@ -4,7 +4,7 @@
 
   const $ = (id) => document.getElementById(id);
   const esc = DN.escapeHtml;
-  const av = (p, size) => DN.avatarSVG(DN.PLAYER_COLOURS[p.colour], p.face, size);
+  const av = (p, size) => DN.avatarSVG(DN.PLAYER_COLOURS[p.colour], p.face, size, p.hat, p.extra);
   const DIFF_LABEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
   const LEVELS = ['Off', 'Low', 'Medium', 'High'];
 
@@ -139,6 +139,8 @@
   function show(id) {
     if (current !== id) {
       SCREENS.forEach((s) => $(s).classList.toggle('hidden', s !== id));
+      const el = $(id);
+      el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter');
       current = id;
       if (id === 'scrDraw') requestAnimationFrame(sizePad);
     }
@@ -162,6 +164,11 @@
   };
   if (!(pick.colour >= 0 && pick.colour < DN.PLAYER_COLOURS.length)) pick.colour = Math.floor(Math.random() * DN.PLAYER_COLOURS.length);
   if (!(pick.face >= 0 && pick.face < DN.FACE_COUNT)) pick.face = Math.floor(Math.random() * DN.FACE_COUNT);
+  pick.hat = parseInt(store.get('dn_hat') || '0', 10) || 0;
+  pick.extra = parseInt(store.get('dn_extra') || '0', 10) || 0;
+  if (!(pick.hat >= 0 && pick.hat < DN.HAT_COUNT)) pick.hat = 0;
+  if (!(pick.extra >= 0 && pick.extra < DN.EXTRA_COUNT)) pick.extra = 0;
+  let lookTab = 'face';
   $('nameInput').value = store.get('dn_name') || '';
 
   let editMode = false;
@@ -180,6 +187,8 @@
     $('nameInput').value = state.you.name;
     pick.colour = state.you.colour;
     pick.face = state.you.face;
+    pick.hat = state.you.hat | 0;
+    pick.extra = state.you.extra | 0;
     showJoin();
   }
   $('cancelEditBtn').addEventListener('click', () => { editMode = false; render(); });
@@ -194,8 +203,15 @@
       '<button class="swatch' + (i === pick.colour ? ' sel' : '') + '" data-i="' + i + '" style="background:' + c + '"' +
       (taken.indexOf(i) >= 0 ? ' disabled' : '') + ' aria-label="Colour ' + (i + 1) + '"></button>').join('');
     const col = DN.PLAYER_COLOURS[pick.colour];
-    $('facePick').innerHTML = Array.from({ length: DN.FACE_COUNT }, (_, i) =>
-      '<button class="face' + (i === pick.face ? ' sel' : '') + '" data-i="' + i + '">' + DN.avatarSVG(col, i, 64) + '</button>').join('');
+    $('joinPreview').innerHTML = DN.avatarSVG(col, pick.face, 110, pick.hat, pick.extra);
+    const count = { face: DN.FACE_COUNT, hat: DN.HAT_COUNT, extra: DN.EXTRA_COUNT }[lookTab];
+    $('facePick').innerHTML = Array.from({ length: count }, (_, i) => {
+      const f = lookTab === 'face' ? i : pick.face, h = lookTab === 'hat' ? i : pick.hat, x = lookTab === 'extra' ? i : pick.extra;
+      const label = lookTab === 'hat' ? DN.HAT_NAMES[i] : lookTab === 'extra' ? DN.EXTRA_NAMES[i] : '';
+      return '<button class="face' + (i === pick[lookTab] ? ' sel' : '') + '" data-i="' + i + '" aria-label="' + esc(label || 'Face ' + (i + 1)) + '">' +
+        DN.avatarSVG(col, f, 56, h, x) + (label ? '<small>' + esc(label) + '</small>' : '') + '</button>';
+    }).join('');
+    document.querySelectorAll('#lookTabs button').forEach((b) => b.classList.toggle('sel', b.dataset.tab === lookTab));
     if (joinInfo.full && !editMode) showJoinError('Sorry, the game is full (10 players).');
   }
   $('colourPick').addEventListener('click', (e) => {
@@ -206,7 +222,24 @@
   $('facePick').addEventListener('click', (e) => {
     const b = e.target.closest('.face');
     if (!b) return;
-    pick.face = +b.dataset.i; renderJoin();
+    pick[lookTab] = +b.dataset.i; renderJoin();
+    const pv = $('joinPreview'); pv.classList.remove('boing'); void pv.offsetWidth; pv.classList.add('boing');
+  });
+  $('lookTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    lookTab = b.dataset.tab; renderJoin();
+  });
+  $('surpriseBtn').addEventListener('click', () => {
+    const r = (n) => Math.floor(Math.random() * n);
+    pick.face = r(DN.FACE_COUNT);
+    pick.hat = Math.random() < 0.8 ? 1 + r(DN.HAT_COUNT - 1) : 0;
+    pick.extra = Math.random() < 0.6 ? 1 + r(DN.EXTRA_COUNT - 1) : 0;
+    const taken = editMode && state ? state.players.filter((p) => p.pid !== state.you.pid).map((p) => p.colour) : (joinInfo.taken || []);
+    const free = DN.PLAYER_COLOURS.map((_, i) => i).filter((i) => taken.indexOf(i) < 0);
+    if (free.length) pick.colour = free[r(free.length)];
+    renderJoin();
+    const pv = $('joinPreview'); pv.classList.remove('boing'); void pv.offsetWidth; pv.classList.add('boing');
   });
   function showJoinError(msg) { const el = $('joinError'); el.textContent = msg; el.classList.toggle('hidden', !msg); }
   function doJoin() {
@@ -214,11 +247,13 @@
     if (!name) { showJoinError('Type your name first.'); $('nameInput').focus(); return; }
     showJoinError('');
     store.set('dn_name', name); store.set('dn_colour', pick.colour); store.set('dn_face', pick.face);
+    store.set('dn_hat', pick.hat); store.set('dn_extra', pick.extra);
     $('nameInput').blur();
     $('joinBtn').disabled = true;
     setTimeout(() => { $('joinBtn').disabled = false; }, 4000);
-    if (editMode) send({ t: 'profile', name, colour: pick.colour, face: pick.face });
-    else send({ t: 'join', token, name, colour: pick.colour, face: pick.face });
+    const look = { colour: pick.colour, face: pick.face, hat: pick.hat, extra: pick.extra };
+    if (editMode) send(Object.assign({ t: 'profile', name }, look));
+    else send(Object.assign({ t: 'join', token, name }, look));
   }
   $('joinBtn').addEventListener('click', doJoin);
   $('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
@@ -412,10 +447,15 @@
     show('scrDraw');
     $('scrDraw').classList.toggle('locked', !!s.paused);
     $('drawPrompt').innerHTML = s.word ? 'Draw: <b>' + esc(s.word) + '</b>' : 'Draw anything!';
+    const dc = $('drawCount');
+    dc.classList.toggle('hidden', !s.guessersCount);
+    dc.classList.toggle('some', !!s.guessedCount);
+    dc.textContent = s.guessedCount + '/' + s.guessersCount + ' ✓';
   }
 
   /* Waiting, guessing, between turns */
   let myGuesses = [];
+  let lastFirst = null;
   let introUi = { turnId: null, stage: null, num: null, spinAt: 0, spinIdx: 0 };
   function renderWait(s) {
     show('scrWait');
@@ -469,7 +509,8 @@
     // Got it
     const got = s.phase === 'drawing' && s.myPts != null;
     $('gotIt').classList.toggle('hidden', !got);
-    if (got) $('gotIt').innerHTML = '<div class="gi-tick">✓</div><div class="gi-title">You got it!</div><div class="gi-pts">+' + s.myPts + ' points</div><div class="soft">Send some love to the artist 👇</div>';
+    if (got) $('gotIt').innerHTML = '<div class="gi-tick">✓</div><div class="gi-title">' + (lastFirst === s.turnId ? 'You got it first! 🥇' : 'You got it!') + '</div><div class="gi-pts">+' + s.myPts + ' points</div>' +
+      (s.streak >= 2 ? '<div class="gi-streak">🔥 ' + s.streak + ' in a row!</div>' : '') + '<div class="soft">Send some love to the artist 👇</div>';
 
     // End-of-turn reveal
     const rv = s.phase === 'reveal' && s.reveal && s.reveal.word;
@@ -552,7 +593,7 @@
     $('guessInput').focus();
   });
   function onGuessResult(m) {
-    if (m.ok) { buzz([40, 30, 120]); guessFeedback('', ''); return; }
+    if (m.ok) { buzz([40, 30, 120]); guessFeedback('', ''); if (m.first && state) lastFirst = state.turnId; return; }
     if (m.close) { guessFeedback('So close! 🔥 "' + m.text + '" is nearly right', 'close'); buzz([20, 30, 20]); addMyGuess(m.text, true); return; }
     addMyGuess(m.text, false);
     guessFeedback('Nope, keep guessing!', 'wrong');
@@ -657,6 +698,17 @@
     if (c) openPlayerSheet(+c.dataset.pid);
   });
 
+  /* ---------------- Lobby emotes ---------------- */
+  $('emoteBar').innerHTML = DN.EMOTES.map((e, i) => '<button class="emote-btn" data-i="' + i + '">' + e + '</button>').join('');
+  $('emoteBar').addEventListener('click', (e) => {
+    const b = e.target.closest('.emote-btn');
+    if (!b) return;
+    send({ t: 'emote', i: +b.dataset.i });
+    buzz(12);
+    b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+    const pv = $('lobbyAvatar'); pv.classList.remove('hop'); void pv.offsetWidth; pv.classList.add('hop');
+  });
+
   /* ---------------- Reactions ---------------- */
   $('reactBar').innerHTML = DN.REACTIONS.map((e, i) => '<button class="react-btn" data-i="' + i + '">' + e + '</button>').join('');
   $('reactBar').addEventListener('click', (e) => {
@@ -705,6 +757,7 @@
           : '<button class="sheet-btn" data-a="checkUpdate">🔄 Check the TV app for updates (build ' + s.update.current + ')</button>';
       }
       h += '<button class="sheet-btn" data-a="music">🎵 TV music: ' + LEVELS[s.music] + '</button>';
+      h += '<button class="sheet-btn" data-a="musicStyle">🎶 Music style: ' + ({ party: 'Party', chill: 'Chill', arcade: 'Arcade', funky: 'Funky', shuffle: 'Shuffle' }[s.musicStyle] || 'Party') + '</button>';
       h += '<button class="sheet-btn" data-a="sfx">🔊 TV sound effects: ' + LEVELS[s.sfx] + '</button>';
       const others = s.players.filter((p) => p.pid !== s.you.pid);
       if (others.length) {
@@ -749,6 +802,7 @@
       '<div class="sheet-title">Words</div>' + seg('wordMode', [['ours', 'Our words'], ['mix', 'Ours + built-in'], ['bank', 'Built-in only']], st.wordMode) +
       (st.wordMode !== 'bank' ? '<div class="sheet-title">Words each player writes</div>' + seg('wordsEach', [[2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], st.wordsEach) : '') +
       '<div class="sheet-title">TV music</div>' + seg('music', LEVELS.map((l, i) => [i, l]), state.music) +
+      '<div class="sheet-title">Music style</div>' + seg('musicStyle', [['party', 'Party'], ['chill', 'Chill'], ['arcade', 'Arcade'], ['funky', 'Funky'], ['shuffle', '🔀']], state.musicStyle) +
       '<div class="sheet-title">TV sound effects</div>' + seg('sfx', LEVELS.map((l, i) => [i, l]), state.sfx) +
       '<div class="sheet-title">Options</div>' +
       toggle('hints', '💡 Letter hints as time runs out', st.hints) +
@@ -773,6 +827,7 @@
       if (v === 'true' || v === 'false') v = v === 'true';
       else if (/^\d+$/.test(v)) v = +v;
       if (k === 'music' || k === 'sfx') { const o = { t: 'volume' }; o[k] = v; send(o); buzz(10); return; }
+      if (k === 'musicStyle') { send({ t: 'musicStyle', style: v }); buzz(10); return; }
       const s = {}; s[k] = v;
       send({ t: 'settings', s });
       buzz(10);
@@ -792,6 +847,7 @@
       return closeSheet();
     }
     if (a === 'music') { send({ t: 'volume', music: (state.music + 1) % 4 }); return; }
+    if (a === 'musicStyle') { const order = ['party', 'chill', 'arcade', 'funky', 'shuffle']; send({ t: 'musicStyle', style: order[(order.indexOf(state.musicStyle) + 1) % order.length] }); return; }
     if (a === 'sfx') { send({ t: 'volume', sfx: (state.sfx + 1) % 4 }); return; }
     if (a === 'leave') {
       if (!confirm('Leave the game?')) return;
@@ -810,6 +866,15 @@
   const canvas = $('pad');
   const pad = new DN.Surface(canvas);
   let ink = DN.INK_COLOURS[0], size = DN.BRUSH_SIZES[1], tool = 'pen';
+  const SHAPES = ['line', 'rect', 'circle'];
+  const SHAPE_ICONS = {
+    line: '<svg viewBox="0 0 24 24"><path d="M5 19L19 5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
+    rect: '<svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>',
+    circle: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>'
+  };
+  let shape = 'line';
+  const preview = $('padPreview');
+  const pctx = preview.getContext('2d');
   let seq = 0, active = null, pending = [];
 
   function renderTools() {
@@ -819,6 +884,7 @@
     $('sizeRow').innerHTML = DN.BRUSH_SIZES.map((w, i) =>
       '<button class="size' + (w === size ? ' sel' : '') + '" data-w="' + w + '"><i style="width:' + [8, 15, 26][i] + 'px;height:' + [8, 15, 26][i] + 'px"></i></button>').join('');
     document.querySelectorAll('.tool[data-tool]').forEach((b) => b.classList.toggle('sel', b.dataset.tool === tool));
+    $('shapeBtn').innerHTML = SHAPE_ICONS[shape];
   }
   $('inkRow').addEventListener('click', (e) => {
     const b = e.target.closest('.ink'); if (!b) return;
@@ -828,7 +894,11 @@
     const b = e.target.closest('.size'); if (!b) return;
     size = +b.dataset.w; if (tool === 'fill') tool = 'pen'; renderTools();
   });
-  document.querySelectorAll('.tool[data-tool]').forEach((b) => b.addEventListener('click', () => { tool = b.dataset.tool; renderTools(); }));
+  document.querySelectorAll('.tool[data-tool]').forEach((b) => b.addEventListener('click', () => {
+    // Tapping the shape tool again switches between line, rectangle and circle.
+    if (b.dataset.tool === 'shape' && tool === 'shape') shape = SHAPES[(SHAPES.indexOf(shape) + 1) % SHAPES.length];
+    tool = b.dataset.tool; renderTools();
+  }));
   $('undoBtn').addEventListener('click', () => { if (canDraw()) { pad.undo(); send({ t: 'u' }); } });
   $('clearBtn').addEventListener('click', () => { if (canDraw() && pad.ops.length && confirm('Clear your whole drawing?')) { pad.clear(); send({ t: 'c' }); } });
   renderTools();
@@ -846,6 +916,9 @@
     canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
     const dpr = Math.min(2.5, window.devicePixelRatio || 1);
     pad.setPixelSize(w * dpr, h * dpr);
+    preview.style.width = w + 'px'; preview.style.height = h + 'px';
+    preview.style.left = canvas.offsetLeft + 'px'; preview.style.top = canvas.offsetTop + 'px';
+    preview.width = Math.round(w * dpr); preview.height = Math.round(h * dpr);
   }
   addEventListener('resize', () => requestAnimationFrame(sizePad));
   addEventListener('orientationchange', () => setTimeout(sizePad, 300));
@@ -861,6 +934,7 @@
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     const [x, y] = toLogical(e);
     if (tool === 'fill') { pad.fill(x, y, ink); send({ t: 'f', x, y, c: ink }); return; }
+    if (tool === 'shape') { active = { pointer: e.pointerId, shape: true, x0: x, y0: y, x1: x, y1: y }; drawPreview(); return; }
     const id = ++seq;
     const c = tool === 'eraser' ? DN.ERASER : ink;
     pad.startStroke(String(id), c, size, [x, y]);
@@ -871,6 +945,7 @@
   canvas.addEventListener('pointermove', (e) => {
     if (!active || e.pointerId !== active.pointer) return;
     e.preventDefault();
+    if (active.shape) { [active.x1, active.y1] = toLogical(e); drawPreview(); return; }
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     for (const ev of (evs.length ? evs : [e])) {
       const [x, y] = toLogical(ev);
@@ -883,8 +958,49 @@
   });
   function flush() { if (active && pending.length) { send({ t: 'p', id: active.id, p: pending }); pending = []; } }
   setInterval(flush, 30);
+  // Shape points in drawing units; straight edges get extra points so corners stay sharp when smoothed.
+  function shapePoints(a) {
+    const out = [];
+    const edge = (x0, y0, x1, y1) => {
+      const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 8));
+      for (let i = 0; i < n; i++) out.push(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n));
+    };
+    const { x0, y0, x1, y1 } = a;
+    if (shape === 'line') { edge(x0, y0, x1, y1); out.push(x1, y1); }
+    else if (shape === 'rect') { edge(x0, y0, x1, y0); edge(x1, y0, x1, y1); edge(x1, y1, x0, y1); edge(x0, y1, x0, y0); out.push(x0, y0); }
+    else {
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = Math.abs(x1 - x0) / 2, ry = Math.abs(y1 - y0) / 2;
+      for (let i = 0; i <= 72; i++) { const t = i / 72 * Math.PI * 2; out.push(Math.round(cx + rx * Math.cos(t)), Math.round(cy + ry * Math.sin(t))); }
+    }
+    return out;
+  }
+  function drawPreview() {
+    pctx.clearRect(0, 0, preview.width, preview.height);
+    if (!active || !active.shape) return;
+    const pts = shapePoints(active), sc = preview.width / DN.CANVAS_W;
+    pctx.save(); pctx.scale(sc, sc);
+    pctx.strokeStyle = ink; pctx.lineWidth = size; pctx.lineCap = 'round'; pctx.lineJoin = 'round';
+    pctx.globalAlpha = 0.7;
+    pctx.beginPath(); pctx.moveTo(pts[0], pts[1]);
+    for (let i = 2; i < pts.length; i += 2) pctx.lineTo(pts[i], pts[i + 1]);
+    pctx.stroke(); pctx.restore();
+  }
+  function finishShape() {
+    const a = active;
+    active = null;
+    pctx.clearRect(0, 0, preview.width, preview.height);
+    if (Math.hypot(a.x1 - a.x0, a.y1 - a.y0) < 6 || !canDraw()) return;
+    const pts = shapePoints(a);
+    const id = ++seq;
+    pad.startStroke(String(id), ink, size, pts);
+    pad.endStroke(String(id));
+    send({ t: 's', id, c: ink, w: size, p: pts });
+    send({ t: 'e', id });
+  }
+
   function endActiveStroke() {
     if (!active) return;
+    if (active.shape) { finishShape(); return; }
     flush();
     pad.endStroke(String(active.id));
     send({ t: 'e', id: active.id });

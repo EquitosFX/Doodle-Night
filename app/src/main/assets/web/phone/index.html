@@ -30,11 +30,17 @@
     <div class="logo small"><span class="l1">Doodle</span><span class="l2">Night</span></div>
     <div class="card">
       <div id="joinTitle" class="join-title hidden">Change your player</div>
+      <div id="joinPreview" class="join-preview"></div>
       <label class="lbl" for="nameInput">Your name</label>
       <input id="nameInput" maxlength="12" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="e.g. Connor" enterkeyhint="done">
       <div class="lbl">Pick a colour</div>
       <div id="colourPick" class="colour-pick"></div>
-      <div class="lbl">Pick a face</div>
+      <div class="lbl look-head">Style your character <button id="surpriseBtn" class="mini-btn" type="button">🎲 Surprise me</button></div>
+      <div id="lookTabs" class="look-tabs">
+        <button data-tab="face" class="sel" type="button">Face</button>
+        <button data-tab="hat" type="button">Hat</button>
+        <button data-tab="extra" type="button">Extras</button>
+      </div>
       <div id="facePick" class="face-pick"></div>
       <div id="joinError" class="error hidden"></div>
       <button id="joinBtn" class="big-btn">Join game</button>
@@ -54,6 +60,8 @@
     <button id="updateBtn" class="small-btn update-btn hidden"></button>
     <div id="lobbySettings" class="lobby-settings"></div>
     <button id="editBtn" class="small-btn">✏️ Change name or look</button>
+    <div class="emote-head soft hint">Make your character react on the TV</div>
+    <div id="emoteBar" class="emote-bar"></div>
     <p id="lobbyHint" class="soft hint hidden">Tap a player to pass the crown or remove them</p>
     <div id="lobbyPlayers" class="chips"></div>
   </div>
@@ -120,9 +128,10 @@
   <div class="draw-top">
     <div id="drawTimer" class="timer-pill">75</div>
     <div id="drawPrompt" class="draw-prompt"></div>
+    <div id="drawCount" class="guess-count hidden"></div>
     <button id="skipBtn" class="small-btn">Skip</button>
   </div>
-  <div id="canvasWrap" class="canvas-wrap"><canvas id="pad"></canvas></div>
+  <div id="canvasWrap" class="canvas-wrap"><canvas id="pad"></canvas><canvas id="padPreview"></canvas></div>
   <div class="tools">
     <div id="inkRow" class="ink-row"></div>
     <div class="tool-row">
@@ -131,6 +140,7 @@
       <button class="tool" data-tool="pen" aria-label="Pen"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 6l4 4" stroke="currentColor" stroke-width="2.2"/></svg></button>
       <button class="tool" data-tool="fill" aria-label="Fill"><svg viewBox="0 0 24 24"><path d="M5 11l7-7 7 7-7 7z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M5 11h14" stroke="currentColor" stroke-width="2.2"/><path d="M20 15c0 0 2 2.5 2 3.8a2 2 0 0 1-4 0C18 17.5 20 15 20 15z" fill="currentColor"/></svg></button>
       <button class="tool" data-tool="eraser" aria-label="Eraser"><svg viewBox="0 0 24 24"><path d="M3 15l9-9 7 7-6 6H7z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M8 10l7 7M7 19h13" stroke="currentColor" stroke-width="2.2"/></svg></button>
+      <button class="tool" data-tool="shape" id="shapeBtn" aria-label="Shapes"></button>
       <button id="undoBtn" class="tool" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 12h10a6 6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" transform="translate(0 -4)"/></svg></button>
       <button id="clearBtn" class="tool" aria-label="Clear"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
     </div>

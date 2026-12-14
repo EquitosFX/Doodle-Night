@@ -30,7 +30,7 @@
   let hostPid = null;
   const conns = new Map();
   const settings = {
-    music: 1, sfx: 2, rounds: 3, timing: 'classic', wordsEach: 4, wordMode: 'ours',
+    music: 1, sfx: 2, musicStyle: 'party', rounds: 3, timing: 'classic', wordsEach: 4, wordMode: 'ours',
     hints: true, showWrong: true, authorBonus: true, filter: true, adult: false
   };
   // Settings are remembered on the TV between games and app restarts.
@@ -40,6 +40,10 @@
   } catch (e) { /* storage unavailable */ }
   function saveSettings() { try { localStorage.setItem('dn_settings', JSON.stringify(settings)); } catch (e) { /* ignore */ } }
   FX.setVolumes(settings.music, settings.sfx);
+  FX.setMusicStyle(settings.musicStyle);
+  const STYLE_NAMES = { party: 'Party', chill: 'Chill', arcade: 'Arcade', funky: 'Funky', shuffle: 'Shuffle' };
+  const STYLE_ORDER = Object.keys(STYLE_NAMES);
+  const FIRST_BONUS = 25;
   const LEVELS = ['Off', 'Low', 'Medium', 'High'];
   const game = {
     phase: 'lobby',       // lobby | writing | roundIntro | intro | pick | countdown | drawing | reveal | final
@@ -66,7 +70,7 @@
   const host = () => byPid(hostPid);
   const drawer = () => byPid(game.drawerPid);
   const connectedPlayers = () => players.filter((p) => p.connected);
-  const av = (p, size) => DN.avatarSVG(DN.PLAYER_COLOURS[p.colour], p.face, size);
+  const av = (p, size) => DN.avatarSVG(DN.PLAYER_COLOURS[p.colour], p.face, size, p.hat, p.extra);
   const esc = DN.escapeHtml;
   const inGame = () => ['roundIntro', 'intro', 'pick', 'countdown', 'drawing', 'reveal'].indexOf(game.phase) >= 0;
   const multiplier = () => Math.min(game.round + 1, 3);
@@ -75,7 +79,7 @@
   const TURN_ACTIVE = ['intro', 'pick', 'countdown', 'drawing'];
 
   function newPlayerStats(p) {
-    p.score = 0; p.loves = 0; p.guessPts = 0; p.drawPts = 0; p.wrong = 0; p.fastest = null; p.correct = 0;
+    p.score = 0; p.loves = 0; p.guessPts = 0; p.drawPts = 0; p.wrong = 0; p.fastest = null; p.correct = 0; p.streak = 0; p.bestStreak = 0;
   }
 
   /* ---------------- Connection to the relay ---------------- */
@@ -154,7 +158,11 @@
     }
     let face = (m.face | 0);
     if (face < 0 || face >= DN.FACE_COUNT) face = 0;
-    return { name, colour, face };
+    let hat = (m.hat | 0);
+    if (hat < 0 || hat >= DN.HAT_COUNT) hat = 0;
+    let extra = (m.extra | 0);
+    if (extra < 0 || extra >= DN.EXTRA_COUNT) extra = 0;
+    return { name, colour, face, hat, extra };
   }
 
   function onJoin(id, m) {
@@ -165,7 +173,7 @@
     if (players.length >= MAX_PLAYERS) return sendTo(id, { t: 'joinError', msg: 'Sorry, the game is full (10 players).' });
     const v = vetProfile(m, null);
     if (v.error) return sendTo(id, { t: 'joinError', msg: v.error });
-    const p = { pid: nextPid++, token, name: v.name, colour: v.colour, face: v.face, conn: id, connected: true, offSince: 0, lastReact: 0, lastGuess: 0, words: [], wordsDone: false };
+    const p = { pid: nextPid++, token, name: v.name, colour: v.colour, face: v.face, hat: v.hat, extra: v.extra, conn: id, connected: true, offSince: 0, lastReact: 0, lastGuess: 0, words: [], wordsDone: false };
     newPlayerStats(p);
     players.push(p);
     conns.set(id, p.pid);
@@ -240,7 +248,7 @@
         if (game.phase !== 'lobby') break;
         const v = vetProfile(m, p.pid);
         if (v.error) { sendTo(p.conn, { t: 'joinError', msg: v.error }); break; }
-        p.name = v.name; p.colour = v.colour; p.face = v.face;
+        p.name = v.name; p.colour = v.colour; p.face = v.face; p.hat = v.hat; p.extra = v.extra;
         sendTo(p.conn, { t: 'profileOk' });
         broadcastState();
         break;
@@ -261,6 +269,14 @@
       case 'toLobby': if (isHost && game.phase !== 'lobby') backToLobby(game.phase === 'final' ? null : 'The host ended the game.'); break;
       case 'playAgain': if (isHost && game.phase === 'final') { backToLobby(); setTimeout(() => { if (game.phase === 'lobby') startGame(); }, ms(1400)); } break;
       case 'volume': if (isHost) setVolume(m.music, m.sfx); break;
+      case 'musicStyle': if (isHost) setMusicStyle(m.style); break;
+      case 'emote': {
+        const i = m.i | 0, now = Date.now();
+        if (i < 0 || i >= DN.EMOTES.length || game.phase !== 'lobby' || now - p.lastReact < 500) break;
+        p.lastReact = now;
+        emoteInLobby(p, DN.EMOTES[i]);
+        break;
+      }
       case 'updateApp': if (isHost) installUpdate(); break;
       case 'checkUpdate': if (isHost) checkForUpdate(); break;
       case 'showGallery': if (isHost && game.phase === 'final') openGallery(0); break;
@@ -295,6 +311,29 @@
     FX.play('nav');
     broadcastState();
     renderTvMenu();
+  }
+
+  function setMusicStyle(style) {
+    if (!STYLE_NAMES[style]) return;
+    settings.musicStyle = style;
+    FX.setMusicStyle(style);
+    saveSettings();
+    toast('🎶 Music: ' + STYLE_NAMES[style]);
+    broadcastState();
+    renderTvMenu();
+  }
+
+  // Lobby emotes: the player's tile jumps and their emoji floats up from it.
+  function emoteInLobby(p, emoji) {
+    const idx = players.indexOf(p);
+    const el = slotEls[idx];
+    if (!el || shownScreen !== 'lobby') return;
+    el.classList.remove('jump'); void el.offsetWidth; el.classList.add('jump');
+    const stage = $('stage').getBoundingClientRect(), r = el.getBoundingClientRect();
+    const scale = stage.width / 1920 || 1;
+    const x = (r.left - stage.left + r.width / 2) / scale, y = (r.top - stage.top) / scale;
+    FX.floatAt(emoji, x, y);
+    FX.play('react');
   }
 
   function setHost(q) {
@@ -464,7 +503,7 @@
     setPhase('pick', T.pick);
     $('choosingAvatar').innerHTML = av(d, 160);
     $('choosingText').innerHTML = '<b>' + esc(d.name) + '</b> is choosing a word…';
-    $('choosing').classList.remove('hidden');
+    showEl($('choosing'));
     broadcastState();
   }
 
@@ -509,7 +548,7 @@
     game.letterIdx = letters;
     game.revealed = [];
     game.hintAt = !settings.hints ? [] : letters.length >= 5 ? [0.5, 0.75] : letters.length >= 3 ? [0.65] : [];
-    $('choosing').classList.add('hidden');
+    fadeOut($('choosing'));
     FX.play('pick');
     countShown = null;
     setPhase('countdown', T.countdown);
@@ -549,16 +588,21 @@
       const base = BASE[game.word.diff] || 150;
       const pts = round5(base * frac) * mult;
       const dpts = round5(base * 0.5 * frac) * mult;
-      p.score += pts; p.guessPts += pts; p.correct++;
+      const first = game.guessed.size === 0;
+      const bonus = first && eligibleGuessers().length > 1 ? FIRST_BONUS * mult : 0;
+      p.score += pts + bonus; p.guessPts += pts + bonus; p.correct++;
+      p.streak = (p.streak || 0) + 1;
+      p.bestStreak = Math.max(p.bestStreak || 0, p.streak);
       const took = (game.phaseTotal - remainingMs()) * SPEED;
       if (p.fastest == null || took < p.fastest) p.fastest = took;
-      game.guessed.set(p.pid, pts);
-      addGain(p.pid, pts, 'guess');
+      game.guessed.set(p.pid, pts + bonus);
+      addGain(p.pid, pts + bonus, 'guess');
       const d = drawer();
       if (d) { d.score += dpts; d.drawPts += dpts; addGain(d.pid, dpts, 'draw'); }
-      game.feed.push({ kind: 'correct', pid: p.pid, text: p.name + ' got it!', pts });
+      game.feed.push({ kind: 'correct', pid: p.pid, text: p.name + (bonus ? ' got it first! 🥇' : ' got it!'), pts: pts + bonus });
+      if (p.streak >= 3) game.feed.push({ kind: 'streak', pid: p.pid, text: '🔥 ' + p.name + ' is on a ' + p.streak + '-guess streak!' });
       FX.play('correct');
-      sendTo(p.conn, { t: 'guessResult', ok: true, pts });
+      sendTo(p.conn, { t: 'guessResult', ok: true, pts: pts + bonus, first: !!bonus, streak: p.streak });
       broadcastState();
       checkAllGuessed();
     } else if (WORDBANK.isClose(text, game.word.text)) {
@@ -626,9 +670,10 @@
     else if (reason === 'allGuessed') { FX.play('allGuessed'); FX.confetti(70, 960, 600); }
     else FX.play('leave');
     const drew = game.phase === 'drawing' && game.word;
+    if (drew) eligibleGuessers().forEach((q) => { if (!game.guessed.has(q.pid)) q.streak = 0; });
     if (drew && surface.ops.length && d) {
       game.gallery.push({
-        word: game.word.text, artist: d.name, artistPid: d.pid, colour: d.colour, face: d.face,
+        word: game.word.text, artist: d.name, artistPid: d.pid, colour: d.colour, face: d.face, hat: d.hat, extra: d.extra,
         author: author ? author.name : null, ops: JSON.parse(JSON.stringify(surface.ops)), loves: game.loves.size,
         round: game.round + 1, guessed: game.guessed.size
       });
@@ -662,7 +707,7 @@
       }).join('')
       : '<div class="no-gains">Nobody got it this time!</div>';
     const el = $('reveal');
-    el.classList.remove('hidden');
+    showEl(el);
     const card = el.querySelector('.reveal-card');
     card.style.animation = 'none'; void card.offsetWidth; card.style.animation = '';
     gains.forEach((g, i) => setTimeout(() => FX.play('tally'), (500 + i * 150) / SPEED));
@@ -690,6 +735,8 @@
         { title: 'Best Artist', pid: best('drawPts'), detail: 'most drawing points' },
         { title: 'Best Guesser', pid: best('guessPts'), detail: 'most guessing points' },
         { title: 'Crowd Favourite', pid: best('loves'), detail: 'most hearts' },
+        { title: 'On Fire', pid: (players.filter((p) => p.bestStreak >= 2).sort((a, b) => b.bestStreak - a.bestStreak)[0] || {}).pid || null,
+          detail: 'longest guess streak: ' + Math.max(0, ...players.map((p) => p.bestStreak || 0)) },
         { title: 'Quick Draw', pid: fastest ? fastest.pid : null, detail: fastest ? 'fastest guess: ' + (fastest.fastest / 1000).toFixed(1) + 's' : '' }
       ].filter((a) => a.pid != null)
     };
@@ -724,7 +771,7 @@
     card.classList.remove('flip'); void card.offsetWidth; card.classList.add('flip');
     $('galCount').textContent = (game.galleryIndex + 1) + ' / ' + n;
     $('galWord').textContent = g.word;
-    const ap = { colour: g.colour, face: g.face };
+    const ap = { colour: g.colour, face: g.face, hat: g.hat, extra: g.extra };
     $('galArtist').innerHTML = av(ap, 64) + '<span>Drawn by <b>' + esc(g.artist) + '</b></span>';
     $('galMeta').innerHTML = 'Round ' + g.round + (g.author ? ' · word by ' + esc(g.author) : '') +
       '<br>' + (g.guessed ? g.guessed + ' guessed it' : 'nobody guessed it') + (g.loves ? ' · ❤️ ' + g.loves : '');
@@ -854,7 +901,8 @@
     const centre = 960 - ITEM / 2;
     strip.style.transition = 'none';
     strip.style.transform = 'translateX(' + (centre - ITEM) + 'px)';
-    box.classList.remove('hidden', 'landed');
+    showEl(box);
+    box.classList.remove('landed');
     void strip.offsetWidth;
     strip.style.transition = 'transform ' + Math.max(100, dur - ms(500)) + 'ms cubic-bezier(.1,.75,.15,1)';
     strip.style.transform = 'translateX(' + (centre - ITEM * targetIndex) + 'px)';
@@ -869,7 +917,7 @@
       else box.classList.add('landed');
     })();
   }
-  function hideRoulette() { cancelAnimationFrame(rouletteRaf); $('roulette').classList.add('hidden'); }
+  function hideRoulette() { cancelAnimationFrame(rouletteRaf); fadeOut($('roulette')); }
 
   function showCountdown(text) {
     const el = $('countdown');
@@ -887,23 +935,31 @@
     $('rbMult').className = 'rb-mult m' + mult;
     $('rbSub').textContent = drawSecs() + ' seconds to draw';
     const el = $('roundBanner');
-    el.classList.remove('hidden');
+    showEl(el);
     const card = el.querySelector('.rb-card');
     card.style.animation = 'none'; void card.offsetWidth; card.style.animation = '';
     FX.play('roundStart');
   }
 
+  // Show/hide an overlay with a short fade rather than snapping.
+  function showEl(el) { clearTimeout(el._fade); el.classList.remove('hidden', 'leaving'); }
+  function fadeOut(el) {
+    if (el.classList.contains('hidden') || el.classList.contains('leaving')) return;
+    el.classList.add('leaving');
+    el._fade = setTimeout(() => { el.classList.add('hidden'); el.classList.remove('leaving'); }, 280);
+  }
+
   function hideOverlays() {
     hideAnnounce(); hideRoulette(); hideCountdown();
-    $('roundBanner').classList.add('hidden');
-    $('choosing').classList.add('hidden');
-    $('reveal').classList.add('hidden');
+    fadeOut($('roundBanner'));
+    fadeOut($('choosing'));
+    fadeOut($('reveal'));
   }
 
   /* ---------------- State to phones ---------------- */
   function publicPlayer(p) {
     return {
-      pid: p.pid, name: p.name, colour: p.colour, face: p.face, connected: p.connected, host: p.pid === hostPid,
+      pid: p.pid, name: p.name, colour: p.colour, face: p.face, hat: p.hat, extra: p.extra, connected: p.connected, host: p.pid === hostPid,
       score: p.score, guessed: game.guessed.has(p.pid), wordsDone: !!p.wordsDone
     };
   }
@@ -933,11 +989,14 @@
       endReason: game.endReason,
       turnId: game.turnId,
       loved: game.loves.has(p.pid),
-      music: settings.music, sfx: settings.sfx,
+      music: settings.music, sfx: settings.sfx, musicStyle: settings.musicStyle,
       update: p.pid === hostPid && upd ? { state: upd.state, current: upd.current, available: upd.available, ready: updateReady() } : null,
       settings: settings,
       labels: { timing: TIMINGS[settings.timing].label, wordMode: WORD_MODES[settings.wordMode] },
       usingOwnWords: game.usingOwnWords,
+      guessedCount: game.guessed.size,
+      guessersCount: game.phase === 'drawing' ? eligibleGuessers().length : 0,
+      streak: p.streak || 0,
       drawOwn: game.drawOwn
     };
     if (game.phase === 'writing') { s.myWords = p.words || []; s.myWordsDone = !!p.wordsDone; s.wordsEach = settings.wordsEach; }
@@ -1048,7 +1107,7 @@
     renderSlots($('slots'), slotEls, (p) => {
       const isHostP = p.pid === hostPid;
       return {
-        key: [p.pid, p.name, p.colour, p.face, p.connected, isHostP].join(':'),
+        key: [p.pid, p.name, p.colour, p.face, p.hat, p.extra, p.connected, isHostP].join(':'),
         html: av(p, 170) + '<div class="name">' + esc(p.name) + '</div>' +
           (p.connected ? '' : '<div class="status">Reconnecting…</div>') + (isHostP ? CROWN : '')
       };
@@ -1101,7 +1160,7 @@
       const guessed = game.guessed.has(p.pid);
       const isD = d && p.pid === d.pid;
       const isAuthor = game.word && game.word.author === p.pid && game.phase === 'drawing';
-      const html = av(p, 52) + '<span class="nm">' + esc(p.name) + (p.pid === hostPid ? ' <small>👑</small>' : '') + '</span>' +
+      const html = av(p, 52) + '<span class="nm">' + esc(p.name) + (p.pid === hostPid ? ' <small>👑</small>' : '') + (p.streak >= 2 ? ' <small class="flame">🔥' + p.streak + '</small>' : '') + '</span>' +
         '<span class="pts">' + p.score + '</span>' +
         (isD ? '<span class="pencil">✏️</span>' : guessed ? '<span class="pencil">✅</span>' : isAuthor ? '<span class="pencil">📝</span>' : '');
       const bump = el.dataset.score != null && +el.dataset.score !== p.score;
@@ -1147,6 +1206,8 @@
       tag.classList.remove('slide'); void tag.offsetWidth; tag.classList.add('slide');
     }
     const wb = $('wordBlanks');
+    const wbKey = game.turnId + ':' + game.phase;
+    if (wb.dataset.k !== wbKey) { wb.dataset.k = wbKey; wb.classList.remove('swap'); void wb.offsetWidth; wb.classList.add('swap'); }
     if (game.word && (game.phase === 'drawing' || game.phase === 'countdown' || game.phase === 'reveal')) {
       const all = game.phase === 'reveal';
       wb.classList.remove('free');
@@ -1181,6 +1242,7 @@
       const avh = p ? av(p, 40) : '';
       const fresh = i === arr.length - 1 ? ' fresh' : '';
       if (e.kind === 'correct') return '<div class="fe correct' + fresh + '">' + avh + '<span>' + esc(e.text) + '</span><b>+' + e.pts + '</b></div>';
+      if (e.kind === 'streak') return '<div class="fe streak' + fresh + '"><span>' + esc(e.text) + '</span></div>';
       return '<div class="fe' + fresh + '">' + avh + '<span><small>' + esc(p ? p.name : '') + '</small>' + esc(e.text) + '</span></div>';
     }).join('');
   }
@@ -1248,7 +1310,8 @@
     $('announceText').innerHTML = html;
     $('announceSub').textContent = sub || '';
     const el = $('announce');
-    el.classList.remove('hidden', 'stamped');
+    showEl(el);
+    el.classList.remove('stamped');
     const card = el.querySelector('.announce-card');
     card.style.animation = 'none'; void card.offsetWidth; card.style.animation = '';
     el.classList.toggle('low', !!low);
@@ -1257,7 +1320,7 @@
     const card = document.querySelector('.canvas-card');
     card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
   }
-  function hideAnnounce() { $('announce').classList.add('hidden'); }
+  function hideAnnounce() { fadeOut($('announce')); }
 
   function toast(msg, dur) {
     const box = $('toasts');
@@ -1371,6 +1434,9 @@
       items.push({ label: '🔁 Play again', act: () => { closeMenu(); backToLobby(); setTimeout(() => { if (game.phase === 'lobby') startGame(); }, ms(1400)); } });
     }
     items.push({ label: '🎵 Music: ' + LEVELS[settings.music], adjust: (d) => setVolume(settings.music + d, null), act: () => setVolume((settings.music + 1) % 4, null) });
+    items.push({ label: '🎶 Music style: ' + STYLE_NAMES[settings.musicStyle],
+      adjust: (d) => setMusicStyle(STYLE_ORDER[(STYLE_ORDER.indexOf(settings.musicStyle) + d + STYLE_ORDER.length) % STYLE_ORDER.length]),
+      act: () => setMusicStyle(STYLE_ORDER[(STYLE_ORDER.indexOf(settings.musicStyle) + 1) % STYLE_ORDER.length]) });
     items.push({ label: '🔊 Sound effects: ' + LEVELS[settings.sfx], adjust: (d) => setVolume(null, settings.sfx + d), act: () => setVolume(null, (settings.sfx + 1) % 4) });
     if (window.AndroidTV && canUpdateNow() && upd) {
       if (updateReady()) items.push({ label: '⬆️ Update to build ' + upd.available, act: () => { closeMenu(); installUpdate(); } });

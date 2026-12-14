@@ -368,3 +368,20 @@ body { font-family: Fredoka, 'Trebuchet MS', sans-serif; font-weight: 600; color
 .settings-summary .adult-chip { background: #ff3d6e; }
 
 .in-writing .toasts { top: 262px; bottom: auto; right: auto; left: 50%; transform: translateX(-50%); align-items: center; }
+
+/* ---------- Smoother motion ---------- */
+.leaving { animation: fadeAway .28s ease-in forwards !important; pointer-events: none; }
+@keyframes fadeAway { to { opacity: 0; transform: scale(.98); } }
+.announce, .reveal, .choosing, .roulette, .round-banner { animation: fadeIn .25s ease-out; }
+@keyframes fadeIn { from { opacity: 0; } }
+.timer .arc { transition: stroke-dashoffset .12s linear, stroke .3s; }
+.word-blanks.swap { animation: wordSwap .45s cubic-bezier(.2,1.4,.4,1); }
+@keyframes wordSwap { from { opacity: 0; transform: translateY(-14px) scale(.96); } }
+.screen { animation: fadeIn .35s ease-out; }
+.score-row { transition: transform .4s, background .3s; }
+.slot.jump { animation: slotJump .5s cubic-bezier(.2,1.8,.4,1) !important; }
+@keyframes slotJump { 30% { transform: translateY(-34px) rotate(-3deg); } 60% { transform: translateY(4px); } }
+.reaction.emote { animation: emoteUp 2s cubic-bezier(.2,.6,.4,1) forwards; }
+@keyframes emoteUp { 0% { transform: scale(.3); opacity: 0; } 15% { transform: translateY(-20px) scale(1.2); opacity: 1; } 100% { transform: translate(var(--drift), -260px) rotate(var(--tilt)); opacity: 0; } }
+.fe.streak { background: linear-gradient(90deg, #ff9f1c, #ff5d8f); color: #fff; font-weight: 700; font-size: 22px; }
+.flame { font-size: 22px; }

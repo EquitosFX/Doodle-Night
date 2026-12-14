@@ -31,6 +31,13 @@
     <div class="card">
       <div id="joinTitle" class="join-title hidden">Change your player</div>
       <div id="joinPreview" class="join-preview"></div>
+      <div class="photo-row">
+        <button id="photoTake" class="mini-btn" type="button">📷 Take a selfie</button>
+        <button id="photoPick" class="mini-btn" type="button">🖼️ Choose a photo</button>
+        <button id="photoRemove" class="mini-btn danger hidden" type="button">✕ Remove photo</button>
+      </div>
+      <input type="file" id="photoCam" accept="image/*" capture="user" hidden>
+      <input type="file" id="photoFile" accept="image/*" hidden>
       <label class="lbl" for="nameInput">Your name</label>
       <input id="nameInput" maxlength="12" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="e.g. Connor" enterkeyhint="done">
       <div class="lbl">Pick a colour</div>
@@ -174,6 +181,20 @@
     <button id="rejoinBtn" class="big-btn">Join again</button>
   </div>
 </section>
+
+<div id="photoEditor" class="overlay hidden">
+  <div class="overlay-card pe-card">
+    <h1>Line up your face</h1>
+    <div id="peStage" class="pe-stage">
+      <canvas id="peCanvas" width="560" height="560"></canvas>
+      <svg class="pe-mask" viewBox="8 8 84 84" preserveAspectRatio="none"><path d="M0 0H100V100H0Z M50 8 C78 8 92 26 92 52 C92 76 74 90 50 90 C26 90 8 76 8 52 C8 26 22 8 50 8 Z" fill-rule="evenodd" fill="rgba(20,10,60,.6)"/><path d="M50 8 C78 8 92 26 92 52 C92 76 74 90 50 90 C26 90 8 76 8 52 C8 26 22 8 50 8 Z" fill="none" stroke="#fff" stroke-width="1.2" stroke-dasharray="3 2"/></svg>
+    </div>
+    <input type="range" id="peZoom" min="1" max="4" step="0.01" value="1">
+    <p class="soft">Drag to move · slide to zoom</p>
+    <button id="peUse" class="big-btn">Use this photo</button>
+    <button id="peCancel" class="link-btn">Cancel</button>
+  </div>
+</div>
 
 <div id="pausedOverlay" class="overlay hidden">
   <div class="overlay-card">

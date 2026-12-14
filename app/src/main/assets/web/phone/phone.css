@@ -283,3 +283,12 @@ h1 { font-size: 30px; font-weight: 700; text-align: center; line-height: 1.15; }
 .tool, .size { width: 36px; height: 40px; border-radius: 11px; }
 .tool svg { width: 22px; height: 22px; }
 .size-row { gap: 4px; }
+
+/* Photo avatar */
+.photo-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 4px; }
+.mini-btn.danger { background: #ffe3ea; color: #d62850; }
+.pe-card { max-width: 400px; }
+.pe-stage { position: relative; width: 100%; aspect-ratio: 1; border-radius: 18px; overflow: hidden; margin: 12px 0; touch-action: none; background: #222; }
+#peCanvas { width: 100%; height: 100%; display: block; }
+.pe-mask { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#peZoom { width: 100%; accent-color: var(--purple); }

@@ -4,7 +4,8 @@
 
   const $ = (id) => document.getElementById(id);
   const esc = DN.escapeHtml;
-  const av = (p, size) => DN.avatarSVG(DN.PLAYER_COLOURS[p.colour], p.face, size, p.hat, p.extra);
+  const photos = {}; // pid -> photo, sent by the TV when someone sets one
+  const av = (p, size) => DN.avatarSVG(DN.PLAYER_COLOURS[p.colour], p.face, size, p.hat, p.extra, p.photoV ? photos[p.pid] : '');
   const DIFF_LABEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
   const LEVELS = ['Off', 'Low', 'Medium', 'High'];
 
@@ -106,6 +107,7 @@
         if (current === 'scrJoin' && !editMode) renderJoin();
         break;
       case 'joinError': $('joinBtn').disabled = false; showJoinError(m.msg); break;
+      case 'photo': photos[m.pid] = m.data || ''; render(); break;
       case 'profileOk': editMode = false; render(); break;
       case 'state': {
         const prev = state;
@@ -169,6 +171,8 @@
   if (!(pick.hat >= 0 && pick.hat < DN.HAT_COUNT)) pick.hat = 0;
   if (!(pick.extra >= 0 && pick.extra < DN.EXTRA_COUNT)) pick.extra = 0;
   let lookTab = 'face';
+  pick.photo = store.get('dn_photo') || '';
+  if (!DN.okPhoto(pick.photo)) pick.photo = '';
   $('nameInput').value = store.get('dn_name') || '';
 
   let editMode = false;
@@ -189,6 +193,7 @@
     pick.face = state.you.face;
     pick.hat = state.you.hat | 0;
     pick.extra = state.you.extra | 0;
+    pick.photo = state.you.photoV ? (photos[state.you.pid] || '') : '';
     showJoin();
   }
   $('cancelEditBtn').addEventListener('click', () => { editMode = false; render(); });
@@ -203,13 +208,14 @@
       '<button class="swatch' + (i === pick.colour ? ' sel' : '') + '" data-i="' + i + '" style="background:' + c + '"' +
       (taken.indexOf(i) >= 0 ? ' disabled' : '') + ' aria-label="Colour ' + (i + 1) + '"></button>').join('');
     const col = DN.PLAYER_COLOURS[pick.colour];
-    $('joinPreview').innerHTML = DN.avatarSVG(col, pick.face, 110, pick.hat, pick.extra);
+    $('joinPreview').innerHTML = DN.avatarSVG(col, pick.face, 110, pick.hat, pick.extra, pick.photo);
+    $('photoRemove').classList.toggle('hidden', !pick.photo);
     const count = { face: DN.FACE_COUNT, hat: DN.HAT_COUNT, extra: DN.EXTRA_COUNT }[lookTab];
     $('facePick').innerHTML = Array.from({ length: count }, (_, i) => {
       const f = lookTab === 'face' ? i : pick.face, h = lookTab === 'hat' ? i : pick.hat, x = lookTab === 'extra' ? i : pick.extra;
       const label = lookTab === 'hat' ? DN.HAT_NAMES[i] : lookTab === 'extra' ? DN.EXTRA_NAMES[i] : '';
       return '<button class="face' + (i === pick[lookTab] ? ' sel' : '') + '" data-i="' + i + '" aria-label="' + esc(label || 'Face ' + (i + 1)) + '">' +
-        DN.avatarSVG(col, f, 56, h, x) + (label ? '<small>' + esc(label) + '</small>' : '') + '</button>';
+        DN.avatarSVG(col, f, 56, h, x, lookTab === 'face' ? '' : pick.photo) + (label ? '<small>' + esc(label) + '</small>' : '') + '</button>';
     }).join('');
     document.querySelectorAll('#lookTabs button').forEach((b) => b.classList.toggle('sel', b.dataset.tab === lookTab));
     if (joinInfo.full && !editMode) showJoinError('Sorry, the game is full (10 players).');
@@ -247,15 +253,75 @@
     if (!name) { showJoinError('Type your name first.'); $('nameInput').focus(); return; }
     showJoinError('');
     store.set('dn_name', name); store.set('dn_colour', pick.colour); store.set('dn_face', pick.face);
-    store.set('dn_hat', pick.hat); store.set('dn_extra', pick.extra);
+    store.set('dn_hat', pick.hat); store.set('dn_extra', pick.extra); store.set('dn_photo', pick.photo || '');
     $('nameInput').blur();
     $('joinBtn').disabled = true;
     setTimeout(() => { $('joinBtn').disabled = false; }, 4000);
-    const look = { colour: pick.colour, face: pick.face, hat: pick.hat, extra: pick.extra };
+    const look = { colour: pick.colour, face: pick.face, hat: pick.hat, extra: pick.extra, photo: pick.photo || '' };
     if (editMode) send(Object.assign({ t: 'profile', name }, look));
     else send(Object.assign({ t: 'join', token, name }, look));
   }
   $('joinBtn').addEventListener('click', doJoin);
+
+  /* ---------------- Photo avatar: take or choose a picture, then line it up ---------------- */
+  // Live camera needs a secure (https) page, so this uses the phone's own camera app via a file picker.
+  const pe = { img: null, zoom: 1, ox: 0, oy: 0, drag: null };
+  $('photoTake').addEventListener('click', () => $('photoCam').click());
+  $('photoPick').addEventListener('click', () => $('photoFile').click());
+  $('photoRemove').addEventListener('click', () => { pick.photo = ''; renderJoin(); });
+  ['photoCam', 'photoFile'].forEach((id) => $(id).addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    const img = new Image();
+    img.onload = () => { pe.img = img; pe.zoom = 1; pe.ox = 0; pe.oy = 0; $('peZoom').value = 1; $('photoEditor').classList.remove('hidden'); drawEditor(); };
+    img.onerror = () => showJoinError('Couldn\'t open that picture. Try another one.');
+    img.src = URL.createObjectURL(f);
+  }));
+  // Where the picture sits in a square of side `size`, covering it, then zoomed and moved.
+  function placement(size) {
+    const img = pe.img, base = Math.max(size / img.width, size / img.height) * pe.zoom;
+    const w = img.width * base, h = img.height * base;
+    const maxX = Math.max(0, (w - size) / 2), maxY = Math.max(0, (h - size) / 2);
+    pe.ox = Math.max(-maxX, Math.min(maxX, pe.ox)); pe.oy = Math.max(-maxY, Math.min(maxY, pe.oy));
+    return { x: (size - w) / 2 + pe.ox * size, y: (size - h) / 2 + pe.oy * size, w, h };
+  }
+  function drawEditor() {
+    const c = $('peCanvas'), g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    // offsets are stored as a fraction of the square so they carry over to the small export
+    const pl = placement(1);
+    g.drawImage(pe.img, pl.x * c.width, pl.y * c.height, pl.w * c.width, pl.h * c.height);
+  }
+  $('peZoom').addEventListener('input', (e) => { pe.zoom = +e.target.value; drawEditor(); });
+  $('peStage').addEventListener('pointerdown', (e) => {
+    pe.drag = { x: e.clientX, y: e.clientY, ox: pe.ox, oy: pe.oy };
+    try { $('peStage').setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  });
+  $('peStage').addEventListener('pointermove', (e) => {
+    if (!pe.drag) return;
+    const r = $('peStage').getBoundingClientRect();
+    pe.ox = pe.drag.ox + (e.clientX - pe.drag.x) / r.width;
+    pe.oy = pe.drag.oy + (e.clientY - pe.drag.y) / r.height;
+    drawEditor();
+  });
+  ['pointerup', 'pointercancel'].forEach((t) => $('peStage').addEventListener(t, () => { pe.drag = null; }));
+  $('peCancel').addEventListener('click', () => $('photoEditor').classList.add('hidden'));
+  $('peUse').addEventListener('click', () => {
+    const out = document.createElement('canvas');
+    out.width = out.height = 168;
+    const g = out.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, 168, 168);
+    const pl = placement(1);
+    g.drawImage(pe.img, pl.x * 168, pl.y * 168, pl.w * 168, pl.h * 168);
+    let data = out.toDataURL('image/jpeg', 0.82);
+    if (data.length > 70000) data = out.toDataURL('image/jpeg', 0.6);
+    pick.photo = data;
+    $('photoEditor').classList.add('hidden');
+    renderJoin();
+    const pv = $('joinPreview'); pv.classList.remove('boing'); void pv.offsetWidth; pv.classList.add('boing');
+    buzz(30);
+  });
   $('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
 
   /* ---------------- State changes that trigger one-off effects ---------------- */

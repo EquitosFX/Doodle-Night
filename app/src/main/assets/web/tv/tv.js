@@ -70,7 +70,7 @@
   const host = () => byPid(hostPid);
   const drawer = () => byPid(game.drawerPid);
   const connectedPlayers = () => players.filter((p) => p.connected);
-  const av = (p, size) => DN.avatarSVG(DN.PLAYER_COLOURS[p.colour], p.face, size, p.hat, p.extra);
+  const av = (p, size) => DN.avatarSVG(DN.PLAYER_COLOURS[p.colour], p.face, size, p.hat, p.extra, p.photo);
   const esc = DN.escapeHtml;
   const inGame = () => ['roundIntro', 'intro', 'pick', 'countdown', 'drawing', 'reveal'].indexOf(game.phase) >= 0;
   const multiplier = () => Math.min(game.round + 1, 3);
@@ -130,12 +130,21 @@
     p.conn = id; p.connected = true; p.offSince = 0;
     conns.set(id, p.pid);
     sendTo(id, { t: 'welcome', you: true });
+    sendAllPhotos(id);
     if (wasOff) toast(p.name + ' is back');
     broadcastState();
     if (p.pid === game.drawerPid && game.phase === 'drawing') {
       Object.keys(surface.live).forEach((sid) => surface.endStroke(sid));
       sendTo(id, { t: 'ops', ops: surface.ops, turnId: game.turnId });
     }
+  }
+
+  // Photos travel separately from the game state (they're big), and only when they change.
+  function sharePhoto(p) {
+    conns.forEach((pid, id) => { if (pid != null) sendTo(id, { t: 'photo', pid: p.pid, v: p.photoV, data: p.photo }); });
+  }
+  function sendAllPhotos(id) {
+    players.forEach((p) => { if (p.photo) sendTo(id, { t: 'photo', pid: p.pid, v: p.photoV, data: p.photo }); });
   }
 
   function cleanName(s) {
@@ -162,7 +171,11 @@
     if (hat < 0 || hat >= DN.HAT_COUNT) hat = 0;
     let extra = (m.extra | 0);
     if (extra < 0 || extra >= DN.EXTRA_COUNT) extra = 0;
-    return { name, colour, face, hat, extra };
+    // Photo: undefined = keep the current one, '' = remove, otherwise a small JPEG from the phone.
+    let photo;
+    if (m.photo === '' || m.photo === null) photo = '';
+    else if (m.photo != null) { if (!DN.okPhoto(m.photo)) return { error: 'That photo didn\'t come through. Try another one.' }; photo = m.photo; }
+    return { name, colour, face, hat, extra, photo };
   }
 
   function onJoin(id, m) {
@@ -173,13 +186,15 @@
     if (players.length >= MAX_PLAYERS) return sendTo(id, { t: 'joinError', msg: 'Sorry, the game is full (10 players).' });
     const v = vetProfile(m, null);
     if (v.error) return sendTo(id, { t: 'joinError', msg: v.error });
-    const p = { pid: nextPid++, token, name: v.name, colour: v.colour, face: v.face, hat: v.hat, extra: v.extra, conn: id, connected: true, offSince: 0, lastReact: 0, lastGuess: 0, words: [], wordsDone: false };
+    const p = { pid: nextPid++, token, name: v.name, colour: v.colour, face: v.face, hat: v.hat, extra: v.extra, photo: v.photo || '', photoV: v.photo ? 1 : 0, conn: id, connected: true, offSince: 0, lastReact: 0, lastGuess: 0, words: [], wordsDone: false };
     newPlayerStats(p);
     players.push(p);
     conns.set(id, p.pid);
     if (!host()) hostPid = p.pid;
     if (inGame()) game.order.push(p.pid);
     sendTo(id, { t: 'welcome', you: true });
+    sendAllPhotos(id);
+    if (p.photo) sharePhoto(p);
     toast(p.name + ' joined!');
     FX.play('join');
     broadcastState();
@@ -249,6 +264,7 @@
         const v = vetProfile(m, p.pid);
         if (v.error) { sendTo(p.conn, { t: 'joinError', msg: v.error }); break; }
         p.name = v.name; p.colour = v.colour; p.face = v.face; p.hat = v.hat; p.extra = v.extra;
+        if (v.photo !== undefined && v.photo !== p.photo) { p.photo = v.photo; p.photoV = (p.photoV || 0) + 1; sharePhoto(p); }
         sendTo(p.conn, { t: 'profileOk' });
         broadcastState();
         break;
@@ -673,7 +689,7 @@
     if (drew) eligibleGuessers().forEach((q) => { if (!game.guessed.has(q.pid)) q.streak = 0; });
     if (drew && surface.ops.length && d) {
       game.gallery.push({
-        word: game.word.text, artist: d.name, artistPid: d.pid, colour: d.colour, face: d.face, hat: d.hat, extra: d.extra,
+        word: game.word.text, artist: d.name, artistPid: d.pid, colour: d.colour, face: d.face, hat: d.hat, extra: d.extra, photo: d.photo,
         author: author ? author.name : null, ops: JSON.parse(JSON.stringify(surface.ops)), loves: game.loves.size,
         round: game.round + 1, guessed: game.guessed.size
       });
@@ -771,7 +787,7 @@
     card.classList.remove('flip'); void card.offsetWidth; card.classList.add('flip');
     $('galCount').textContent = (game.galleryIndex + 1) + ' / ' + n;
     $('galWord').textContent = g.word;
-    const ap = { colour: g.colour, face: g.face, hat: g.hat, extra: g.extra };
+    const ap = { colour: g.colour, face: g.face, hat: g.hat, extra: g.extra, photo: g.photo };
     $('galArtist').innerHTML = av(ap, 64) + '<span>Drawn by <b>' + esc(g.artist) + '</b></span>';
     $('galMeta').innerHTML = 'Round ' + g.round + (g.author ? ' · word by ' + esc(g.author) : '') +
       '<br>' + (g.guessed ? g.guessed + ' guessed it' : 'nobody guessed it') + (g.loves ? ' · ❤️ ' + g.loves : '');
@@ -959,7 +975,7 @@
   /* ---------------- State to phones ---------------- */
   function publicPlayer(p) {
     return {
-      pid: p.pid, name: p.name, colour: p.colour, face: p.face, hat: p.hat, extra: p.extra, connected: p.connected, host: p.pid === hostPid,
+      pid: p.pid, name: p.name, colour: p.colour, face: p.face, hat: p.hat, extra: p.extra, photoV: p.photo ? p.photoV : 0, connected: p.connected, host: p.pid === hostPid,
       score: p.score, guessed: game.guessed.has(p.pid), wordsDone: !!p.wordsDone
     };
   }
@@ -1107,7 +1123,7 @@
     renderSlots($('slots'), slotEls, (p) => {
       const isHostP = p.pid === hostPid;
       return {
-        key: [p.pid, p.name, p.colour, p.face, p.hat, p.extra, p.connected, isHostP].join(':'),
+        key: [p.pid, p.name, p.colour, p.face, p.hat, p.extra, p.photoV, p.connected, isHostP].join(':'),
         html: av(p, 170) + '<div class="name">' + esc(p.name) + '</div>' +
           (p.connected ? '' : '<div class="status">Reconnecting…</div>') + (isHostP ? CROWN : '')
       };

@@ -72,7 +72,25 @@
   }
 
   // A round doodle character in the player's colour, with a face, an optional hat and an optional extra.
-  function avatarSVG(colour, face, size, hat, acc) {
+  var clipSeq = 0;
+  var BLOB = 'M50 8 C78 8 92 26 92 52 C92 76 74 90 50 90 C26 90 8 76 8 52 C8 26 22 8 50 8 Z';
+  // A valid photo is a small JPEG data URL made by the phone.
+  function okPhoto(photo) { return typeof photo === 'string' && photo.indexOf('data:image/jpeg;base64,') === 0 && photo.length < 80000; }
+
+  function avatarSVG(colour, face, size, hat, acc, photo) {
+    if (okPhoto(photo)) {
+      // Their own face inside the character's outline, with any hat and extra on top.
+      var id = 'dnclip' + (++clipSeq);
+      var dk = shade(colour || PLAYER_COLOURS[0], -70);
+      return '<svg class="avatar photo" viewBox="0 0 100 100" width="' + size + '" height="' + size + '" style="overflow:visible" xmlns="http://www.w3.org/2000/svg">' +
+        '<defs><clipPath id="' + id + '"><path d="' + BLOB + '"/></clipPath></defs>' +
+        '<ellipse cx="50" cy="93" rx="30" ry="5" fill="rgba(0,0,0,.18)"/>' +
+        '<path d="' + BLOB + '" fill="' + (colour || PLAYER_COLOURS[0]) + '"/>' +
+        '<image href="' + photo + '" x="8" y="8" width="84" height="84" preserveAspectRatio="xMidYMid slice" clip-path="url(#' + id + ')"/>' +
+        '<path d="' + BLOB + '" fill="none" stroke="' + (colour || PLAYER_COLOURS[0]) + '" stroke-width="7"/>' +
+        '<path d="' + BLOB + '" fill="none" stroke="' + dk + '" stroke-width="2.5"/>' +
+        extraSVG(acc | 0) + hatSVG(hat | 0) + '</svg>';
+    }
     colour = colour || PLAYER_COLOURS[0];
     face = ((face | 0) % FACE_COUNT + FACE_COUNT) % FACE_COUNT;
     var dark = shade(colour, -70);
@@ -387,7 +405,7 @@
     PLAYER_COLOURS: PLAYER_COLOURS, INK_COLOURS: INK_COLOURS, INK_EXTRA: INK_EXTRA, ERASER: ERASER, REACTIONS: REACTIONS,
     BRUSH_SIZES: BRUSH_SIZES, FACE_COUNT: FACE_COUNT, HAT_COUNT: HAT_COUNT, EXTRA_COUNT: EXTRA_COUNT,
     HAT_NAMES: HAT_NAMES, EXTRA_NAMES: EXTRA_NAMES, EMOTES: EMOTES,
-    avatarSVG: avatarSVG, escapeHtml: escapeHtml, shade: shade,
+    avatarSVG: avatarSVG, okPhoto: okPhoto, escapeHtml: escapeHtml, shade: shade,
     Surface: Surface
   };
 })(window);

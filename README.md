@@ -37,6 +37,7 @@ A drawing-and-guessing party game for the NVIDIA Shield TV (and Google TV), play
 ## Characters, music and extras
 
 - **Characters:** 16 colours, 12 faces, 12 hats (cap, beanie, party hat, top hat, bow, headphones, flower, horns, halo, cowboy, wizard, antenna) and 8 extras (moustache, glasses, freckles, beard, eye patch, plaster, monocle, bow tie). The join screen has a live preview and a 🎲 Surprise me button. You can change your look any time in the lobby.
+- **Photo avatars:** "📷 Take a selfie" or "🖼️ Choose a photo" on the join screen, line it up inside your character's outline (drag and zoom), and your own face becomes your character. Hats and extras still go on top. Photos are shrunk to about 5KB, stay on your Wi-Fi, and are forgotten when the TV app closes. Your phone remembers yours for next time.
 - **Music styles:** Party, Chill (lo-fi), Arcade (chiptune), Funky (disco) or Shuffle. Each has lobby, drawing and finale versions. Set it from the host's phone or the remote.
 - **Lobby emotes:** tap 👋 😂 🎉 😎 🙈 💃 on your phone and your character jumps on the TV.
 - **Shape tools:** the drawing toolbar has a shape button. Tap it again to switch between straight line, rectangle and circle, then drag to draw with a live preview.

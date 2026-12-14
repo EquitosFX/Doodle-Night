@@ -290,7 +290,41 @@
     ctx.putImageData(img, 0, 0);
   };
 
+  /* ---------- Replay: redraws a finished drawing stroke by stroke over `ms` milliseconds ---------- */
+  function Replay(surface, ops, ms, onDone) {
+    var total = 0;
+    ops.forEach(function (o) { total += o.k === 's' ? Math.max(1, o.p.length / 2) : 6; });
+    var start = performance.now(), opIndex = 0, pointIndex = 0, stopped = false, sid = 0;
+    surface.setOps([]);
+    function frame() {
+      if (stopped) return;
+      var budget = Math.ceil(total * Math.min(1, (performance.now() - start) / ms));
+      var done = 0;
+      // Count work already drawn.
+      for (var i = 0; i < opIndex; i++) done += ops[i].k === 's' ? Math.max(1, ops[i].p.length / 2) : 6;
+      done += pointIndex;
+      while (done < budget && opIndex < ops.length) {
+        var o = ops[opIndex];
+        if (o.k === 's') {
+          var n = o.p.length / 2;
+          var take = Math.min(n - pointIndex, budget - done);
+          if (pointIndex === 0) { sid++; surface.startStroke('r' + sid, o.c, o.w, o.p.slice(0, 2)); pointIndex = 1; take--; done++; }
+          if (take > 0) { surface.addPoints('r' + sid, o.p.slice(pointIndex * 2, (pointIndex + take) * 2)); pointIndex += take; done += take; }
+          if (pointIndex >= n) { surface.endStroke('r' + sid); opIndex++; pointIndex = 0; }
+        } else {
+          if (o.k === 'f') surface.fill(o.x, o.y, o.c); else surface.clear();
+          opIndex++; done += 6;
+        }
+      }
+      if (opIndex >= ops.length) { if (onDone) onDone(); return; }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    return { stop: function () { stopped = true; } };
+  }
+
   global.DN = {
+    Replay: Replay,
     CANVAS_W: CANVAS_W, CANVAS_H: CANVAS_H,
     PLAYER_COLOURS: PLAYER_COLOURS, INK_COLOURS: INK_COLOURS, INK_EXTRA: INK_EXTRA, ERASER: ERASER, REACTIONS: REACTIONS,
     BRUSH_SIZES: BRUSH_SIZES, FACE_COUNT: FACE_COUNT,

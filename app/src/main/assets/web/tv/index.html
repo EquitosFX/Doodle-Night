@@ -41,17 +41,29 @@
     <div id="writeStatus" class="lobby-status"></div>
   </section>
 
-  <!-- Final scores -->
+  <!-- Final scores: podium, awards, gallery -->
   <section id="final" class="screen hidden">
-    <h1 class="final-title">Final scores</h1>
-    <div class="final-body">
-      <div id="finalWinner" class="final-winner"></div>
-      <div class="final-right">
-        <div id="finalList" class="final-list"></div>
-        <div id="finalAwards" class="final-awards"></div>
-      </div>
+    <h1 id="finalTitle" class="final-title">Final scores</h1>
+    <div class="podium-wrap">
+      <div id="podium" class="podium"></div>
+      <div id="finalRest" class="final-rest hidden"></div>
     </div>
+    <div id="finalAwards" class="final-awards"></div>
     <div id="finalStatus" class="lobby-status final-status"></div>
+
+    <div id="gallery" class="gallery hidden">
+      <div class="gal-head"><span class="gal-title">The Gallery</span><span id="galCount" class="gal-count"></span></div>
+      <div id="galCard" class="gal-card">
+        <div class="gal-frame"><canvas id="galCanvas"></canvas></div>
+        <div class="gal-info">
+          <div class="gal-label">It was meant to be…</div>
+          <div id="galWord" class="gal-word"></div>
+          <div id="galArtist" class="gal-artist"></div>
+          <div id="galMeta" class="gal-meta"></div>
+        </div>
+      </div>
+      <div class="gal-hint">◀ ▶ on the remote, or the host's phone, to flick through</div>
+    </div>
   </section>
 
   <!-- Game -->
@@ -131,6 +143,14 @@
 
   <div id="toasts" class="toasts"></div>
 
+  <div id="tvMenu" class="tvmenu hidden">
+    <div class="tvmenu-card">
+      <div class="tvmenu-title">Doodle Night</div>
+      <div id="tvMenuItems" class="tvmenu-items"></div>
+      <div class="tvmenu-hint">▲ ▼ move · ◀ ▶ change volume · OK choose · Back close</div>
+    </div>
+  </div>
+
   <div id="exitDialog" class="dialog hidden">
     <div class="dialog-card">
       <div class="dialog-title">Leave Doodle Night?</div>
@@ -146,7 +166,7 @@
     <div id="curtainLabel" class="curtain-label"></div>
   </div>
 
-  <div class="build-tag">Phase 2 test build</div>
+  <div class="build-tag">Phase 3 test build</div>
 </div>
 <script src="/lib/qrcode.js"></script>
 <script src="/shared.js"></script>

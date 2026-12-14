@@ -228,3 +228,14 @@ h1 { font-size: 30px; font-weight: 700; text-align: center; line-height: 1.15; }
 .tgl.on i { background: #2bb24c; }
 .tgl.on i::after { left: 21px; }
 .sheet-note { font-size: 13px; color: #8a8aa0; margin: 6px 4px 10px; font-weight: 500; }
+
+/* ---------- Phase 3 ---------- */
+.big-btn.alt { background: #fff; box-shadow: 0 6px 0 #c9c9d6; }
+.gallery-ctl { display: flex; gap: 10px; margin-top: 10px; }
+.gallery-ctl .small-btn { font-size: 18px; padding: 12px 18px; }
+#saveBtn { margin-top: 8px; }
+.my-drawings { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0 12px; }
+.md { background: #f4f4fa; border-radius: 16px; padding: 8px; text-align: center; }
+.md img { width: 100%; border-radius: 10px; display: block; background: #fff; -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto; }
+.md-word { font-size: 16px; font-weight: 700; margin: 6px 0; text-transform: capitalize; }
+.md-save { display: block; background: var(--purple); color: #fff; text-decoration: none; border-radius: 999px; padding: 8px; font-size: 15px; font-weight: 700; }

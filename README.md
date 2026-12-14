@@ -25,6 +25,15 @@ A drawing-and-guessing party game for the NVIDIA Shield TV (and Google TV), play
 - **End of turn:** the word is revealed with who wrote it and who scored what, then the scoreboard re-sorts itself.
 - **Final scores:** winner (ties are handled), standings, and Best Artist, Best Guesser, Crowd Favourite and Quick Draw awards. The host can play again or go back to the lobby.
 
+## Phase 3: finale, gallery, music and polish
+
+- **Podium:** third and second rise up, a drum roll plays, then the winner rises with a crown, a cymbal crash and confetti. The awards follow, and anyone placed 4th or lower is listed alongside.
+- **Gallery:** every drawing from the game is replayed stroke by stroke in a picture frame, with the word, the artist, who wrote the word, how many people guessed it and its hearts. It moves on by itself. The host's phone has Previous and Next, and so do ◀ ▶ on the remote.
+- **Save your drawings:** after the game, each player can save their own drawings to their phone as pictures.
+- **Music:** background music made in the app (a lobby tune, quieter thinking music while people draw, and a celebration for the finale). It goes quieter during drawing and when paused.
+- **Volume:** music and sound effects each have Off, Low, Medium and High, set from the host's phone or the remote. Settings are remembered on the TV.
+- **Remote menu:** press OK or Back on the Shield remote to start, pause, skip, open the gallery, play again, change volumes, end the game or exit, without a phone.
+
 ## Install on the Shield
 
 Every push to `main` builds a signed APK and publishes it as the **latest** release. Download `doodle-night.apk` from the repo's Releases page and sideload it (for example with Downloader or Send Files to TV). Each new build installs over the old one.
@@ -52,7 +61,7 @@ Open `http://localhost:8080/tv/` as the TV, and open `http://<computer-ip>:8080/
 ## Build phases
 
 1. **Connection, lobby and live drawing**, plus transitions, reactions and host handover
-2. **Word writing, typed guessing, scoring and rounds** (this build)
-3. Awards, gallery, sounds and polish
+2. **Word writing, typed guessing, scoring and rounds**
+3. **Podium, awards, gallery, music, remote menu and polish** (this build)
 
 Signing uses the fixed key in `app/debug.keystore` (password `android`), so updates install over the top. That's fine for personal sideloading but not for publishing to a store.

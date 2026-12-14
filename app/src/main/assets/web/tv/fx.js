@@ -3,7 +3,10 @@
   'use strict';
 
   /* ---------------- Sound (Web Audio, no files needed) ---------------- */
-  let ctx = null, master = null, enabled = true;
+  // Two volume buses: sound effects and music, each with levels 0 (off) to 3 (high).
+  let ctx = null, master = null, sfxBus = null, musicBus = null;
+  const SFX_LEVELS = [0, 0.35, 0.7, 1], MUSIC_LEVELS = [0, 0.14, 0.28, 0.45];
+  let sfxLevel = 2, musicLevel = 1;
 
   function ac() {
     if (!ctx) {
@@ -11,18 +14,22 @@
       if (!AC) return null;
       ctx = new AC();
       master = ctx.createGain();
-      master.gain.value = 0.55;
+      master.gain.value = 0.6;
       const comp = ctx.createDynamicsCompressor();
       master.connect(comp); comp.connect(ctx.destination);
+      sfxBus = ctx.createGain(); sfxBus.gain.value = SFX_LEVELS[sfxLevel]; sfxBus.connect(master);
+      musicBus = ctx.createGain(); musicBus.gain.value = MUSIC_LEVELS[musicLevel]; musicBus.connect(master);
     }
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     return ctx;
   }
 
   function tone(freq, dur, opts) {
-    const c = ac(); if (!c || !enabled) return;
+    const c = ac(); if (!c) return;
     opts = opts || {};
-    const t0 = c.currentTime + (opts.delay || 0);
+    const bus = opts.music ? musicBus : sfxBus;
+    if (!bus.gain.value && !opts.music) return;
+    const t0 = opts.at != null ? opts.at : c.currentTime + (opts.delay || 0);
     const o = c.createOscillator(), g = c.createGain();
     o.type = opts.type || 'sine';
     o.frequency.setValueAtTime(freq, t0);
@@ -31,19 +38,23 @@
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(vol, t0 + Math.min(0.015, dur / 4));
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(g); g.connect(master);
+    o.connect(g); g.connect(bus);
     o.start(t0); o.stop(t0 + dur + 0.05);
   }
 
+  let noiseBuf = null;
   function noise(dur, opts) {
-    const c = ac(); if (!c || !enabled) return;
+    const c = ac(); if (!c) return;
     opts = opts || {};
-    const t0 = c.currentTime + (opts.delay || 0);
-    const len = Math.floor(c.sampleRate * dur);
-    const buf = c.createBuffer(1, len, c.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    const src = c.createBufferSource(); src.buffer = buf;
+    const bus = opts.music ? musicBus : sfxBus;
+    if (!bus.gain.value && !opts.music) return;
+    const t0 = opts.at != null ? opts.at : c.currentTime + (opts.delay || 0);
+    if (!noiseBuf) {
+      noiseBuf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const src = c.createBufferSource(); src.buffer = noiseBuf;
     const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2;
     f.frequency.setValueAtTime(opts.from || 400, t0);
     f.frequency.exponentialRampToValueAtTime(opts.to || 3000, t0 + dur);
@@ -51,7 +62,7 @@
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(opts.vol || 0.35, t0 + dur * 0.4);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    src.connect(f); f.connect(g); g.connect(master);
+    src.connect(f); f.connect(g); g.connect(bus);
     src.start(t0); src.stop(t0 + dur + 0.05);
   }
 
@@ -78,12 +89,92 @@
     roundStart() { tone(392, 0.18, { type: 'triangle', vol: 0.3 }); tone(523, 0.18, { delay: 0.16, type: 'triangle', vol: 0.3 }); tone(784, 0.5, { delay: 0.32, type: 'triangle', vol: 0.32 }); noise(0.5, { from: 600, to: 5000, vol: 0.12, delay: 0.3 }); },
     allGuessed() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.2, { delay: i * 0.08, type: 'triangle', vol: 0.3 })); },
     pick() { tone(1200, 0.06, { type: 'triangle', vol: 0.2 }); tone(1600, 0.1, { delay: 0.05, type: 'triangle', vol: 0.18 }); },
+    drumroll(dur) { for (let i = 0; i < (dur || 1.6) * 22; i++) noise(0.05, { delay: i / 22, from: 180, to: 260, vol: 0.06 + i * 0.004 }); },
+    cymbal() { noise(1.2, { from: 6000, to: 9000, vol: 0.25 }); },
+    podium() { tone(523, 0.12, { type: 'triangle', vol: 0.3 }); tone(784, 0.25, { delay: 0.1, type: 'triangle', vol: 0.3 }); },
+    page() { noise(0.18, { from: 1200, to: 3000, vol: 0.12 }); },
     tally() { tone(1400 + Math.random() * 300, 0.05, { type: 'square', vol: 0.05 }); }
   };
 
   function play(name) { try { if (SFX[name]) SFX[name](); } catch (e) { /* audio is optional */ } }
-  function setSound(on) { enabled = !!on; }
-  function soundOn() { return enabled; }
+
+  function setVolumes(music, sfx) {
+    musicLevel = Math.max(0, Math.min(3, music | 0));
+    sfxLevel = Math.max(0, Math.min(3, sfx | 0));
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    musicBus.gain.cancelScheduledValues(t); musicBus.gain.setTargetAtTime(duck ? MUSIC_LEVELS[musicLevel] * 0.35 : MUSIC_LEVELS[musicLevel], t, 0.1);
+    sfxBus.gain.cancelScheduledValues(t); sfxBus.gain.setValueAtTime(SFX_LEVELS[sfxLevel], t);
+  }
+
+  /* ---------------- Background music ----------------
+   * A tiny step sequencer: each track is a chord loop with bass, arpeggio and light drums,
+   * scheduled slightly ahead of time for steady timing.
+   */
+  const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
+  const TRACKS = {
+    // Bouncy lobby loop: C - Am - F - G
+    lobby: { bpm: 108, chords: [[48, 60, 64, 67], [45, 57, 60, 64], [41, 57, 60, 65], [43, 55, 59, 62]],
+      arp: [1, 2, 3, 2, 1, 2, 3, 2, 1, 2, 3, 2, 1, 3, 2, 3], arpType: 'square', arpVol: 0.06, arpOct: 12,
+      bass: [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0], kick: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], hat: [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1],
+      lead: [72, 0, 0, 74, 76, 0, 79, 0, 76, 0, 74, 0, 72, 0, 0, 0,  69, 0, 0, 72, 76, 0, 0, 74, 72, 0, 69, 0, 67, 0, 0, 0,
+        69, 0, 0, 72, 77, 0, 76, 0, 74, 0, 72, 0, 69, 0, 0, 0,  71, 0, 0, 74, 79, 0, 0, 77, 76, 0, 74, 0, 71, 0, 0, 0] },
+    // Gentle thinking music while people draw and guess: F - Dm - Bb - C
+    game: { bpm: 96, chords: [[41, 60, 65, 69], [38, 57, 62, 65], [46, 58, 62, 65], [48, 60, 64, 67]],
+      arp: [1, 0, 3, 0, 2, 0, 3, 0, 1, 0, 3, 0, 2, 3, 0, 2], arpType: 'triangle', arpVol: 0.09, arpOct: 12,
+      bass: [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0], kick: [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], hat: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0] },
+    // Celebration for the podium: C - F - G - C
+    final: { bpm: 128, chords: [[48, 60, 64, 67], [41, 57, 60, 65], [43, 55, 59, 62], [48, 60, 64, 67]],
+      arp: [1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 2], arpType: 'square', arpVol: 0.055, arpOct: 12,
+      bass: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1], kick: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0], hat: [0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1],
+      lead: [76, 0, 79, 0, 84, 0, 0, 0, 79, 0, 84, 0, 88, 0, 0, 0,  77, 0, 81, 0, 84, 0, 0, 0, 81, 0, 84, 0, 89, 0, 0, 0,
+        79, 0, 83, 0, 86, 0, 0, 0, 83, 0, 86, 0, 91, 0, 0, 0,  88, 0, 0, 0, 84, 0, 0, 0, 79, 0, 0, 0, 72, 0, 0, 0] }
+  };
+  let track = null, trackName = "none", seqStep = 0, nextTime = 0, seqTimer = null, duck = false;
+
+  function scheduleStep(tr, s, t) {
+    const bar = Math.floor(s / 16) % tr.chords.length, i = s % 16, chord = tr.chords[bar];
+    const sixteenth = 60 / tr.bpm / 4;
+    if (tr.bass[i]) tone(midi(chord[0]), sixteenth * 2.6, { at: t, type: 'triangle', vol: 0.32, music: true });
+    if (tr.arp[i]) tone(midi(chord[tr.arp[i]] + tr.arpOct), sixteenth * 1.6, { at: t, type: tr.arpType, vol: tr.arpVol, music: true });
+    if (tr.kick[i]) tone(120, 0.12, { at: t, type: 'sine', vol: 0.4, to: 45, music: true });
+    if (tr.hat[i]) noise(0.04, { at: t, from: 7000, to: 9000, vol: 0.06, music: true });
+    if (tr.lead) { const n = tr.lead[s % tr.lead.length]; if (n) tone(midi(n), sixteenth * 1.8, { at: t, type: 'triangle', vol: 0.12, music: true }); }
+  }
+  function sequencer() {
+    if (!ctx || !track) return;
+    while (nextTime < ctx.currentTime + 0.15) {
+      scheduleStep(track, seqStep, nextTime);
+      nextTime += 60 / track.bpm / 4;
+      seqStep++;
+    }
+  }
+  function setMusic(name) {
+    if (name === trackName) return;
+    trackName = name;
+    const c = ac();
+    if (!c) return;
+    const t = c.currentTime;
+    const target = () => duck ? MUSIC_LEVELS[musicLevel] * 0.35 : MUSIC_LEVELS[musicLevel];
+    musicBus.gain.cancelScheduledValues(t);
+    musicBus.gain.setTargetAtTime(0, t, 0.12);
+    setTimeout(() => {
+      if (trackName !== name) return;
+      track = TRACKS[name] || null;
+      seqStep = 0;
+      nextTime = ctx.currentTime + 0.05;
+      musicBus.gain.cancelScheduledValues(ctx.currentTime);
+      musicBus.gain.setTargetAtTime(target(), ctx.currentTime, 0.2);
+    }, 450);
+    if (!seqTimer) seqTimer = setInterval(sequencer, 40);
+  }
+  // Quieter music while people concentrate (drawing and guessing).
+  function setDuck(on) {
+    if (duck === !!on) return;
+    duck = !!on;
+    if (!ctx) return;
+    musicBus.gain.setTargetAtTime(duck ? MUSIC_LEVELS[musicLevel] * 0.35 : MUSIC_LEVELS[musicLevel], ctx.currentTime, 0.4);
+  }
   // Any key press on the remote also counts as permission to make sound.
   addEventListener('keydown', () => ac(), true);
 
@@ -167,5 +258,5 @@
     while (layer.children.length > 40) layer.removeChild(layer.firstChild);
   }
 
-  global.FX = { play, setSound, soundOn, confetti, curtain, floatReaction };
+  global.FX = { play, setVolumes, setMusic, setDuck, confetti, curtain, floatReaction };
 })(window);

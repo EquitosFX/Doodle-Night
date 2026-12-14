@@ -30,9 +30,17 @@
   let hostPid = null;
   const conns = new Map();
   const settings = {
-    sound: true, rounds: 3, timing: 'classic', wordsEach: 4, wordMode: 'ours',
+    music: 1, sfx: 2, rounds: 3, timing: 'classic', wordsEach: 4, wordMode: 'ours',
     hints: true, showWrong: true, authorBonus: true, filter: true
   };
+  // Settings are remembered on the TV between games and app restarts.
+  try {
+    const saved = JSON.parse(localStorage.getItem('dn_settings') || '{}');
+    Object.keys(settings).forEach((k) => { if (saved[k] != null && typeof saved[k] === typeof settings[k]) settings[k] = saved[k]; });
+  } catch (e) { /* storage unavailable */ }
+  function saveSettings() { try { localStorage.setItem('dn_settings', JSON.stringify(settings)); } catch (e) { /* ignore */ } }
+  FX.setVolumes(settings.music, settings.sfx);
+  const LEVELS = ['Off', 'Low', 'Medium', 'High'];
   const game = {
     phase: 'lobby',       // lobby | writing | roundIntro | intro | pick | countdown | drawing | reveal | final
     round: 0, order: [], turn: -1, drawerPid: null,
@@ -44,7 +52,9 @@
     gains: [],            // [{pid, pts, kind}] this turn
     feed: [],
     finalInfo: null,
-    usingOwnWords: true
+    usingOwnWords: true,
+    gallery: [],          // finished drawings: {word, artist, author, ops, loves, round}
+    galleryOpen: false, galleryIndex: 0
   };
   let pool = [];          // custom words: {id, text, diff, author, used}
   let bankUsed = new Set();
@@ -240,7 +250,13 @@
       case 'skipDrawer': if (isHost && TURN_ACTIVE.indexOf(game.phase) >= 0) endTurn('hostSkipped'); break;
       case 'toLobby': if (isHost && game.phase !== 'lobby') backToLobby(game.phase === 'final' ? null : 'The host ended the game.'); break;
       case 'playAgain': if (isHost && game.phase === 'final') { backToLobby(); setTimeout(() => { if (game.phase === 'lobby') startGame(); }, ms(1400)); } break;
-      case 'sound': if (isHost) { settings.sound = !!m.on; FX.setSound(settings.sound); if (settings.sound) FX.play('nav'); broadcastState(); } break;
+      case 'volume': if (isHost) setVolume(m.music, m.sfx); break;
+      case 'showGallery': if (isHost && game.phase === 'final') openGallery(0); break;
+      case 'galleryStep': if (isHost && game.galleryOpen) openGallery(game.galleryIndex + (m.d < 0 ? -1 : 1)); break;
+      case 'closeGallery': if (isHost) closeGallery(); break;
+      case 'galleryData':
+        sendTo(p.conn, { t: 'galleryData', items: game.gallery.map((g) => ({ word: g.word, artist: g.artist, artistPid: g.artistPid, ops: g.ops })) });
+        break;
       case 'kick': { const q = byPid(m.pid | 0); if (isHost && q && q !== p) removePlayer(q, 'kicked'); break; }
       case 'makeHost': { const q = byPid(m.pid | 0); if (isHost && q && q !== p) setHost(q); break; }
     }
@@ -252,8 +268,19 @@
     if (s.wordsEach != null) settings.wordsEach = Math.max(2, Math.min(6, s.wordsEach | 0));
     if (s.wordMode && WORD_MODES[s.wordMode]) settings.wordMode = s.wordMode;
     ['hints', 'showWrong', 'authorBonus', 'filter'].forEach((k) => { if (s[k] != null) settings[k] = !!s[k]; });
+    saveSettings();
     FX.play('nav');
     broadcastState();
+  }
+
+  function setVolume(music, sfx) {
+    if (music != null) settings.music = Math.max(0, Math.min(3, music | 0));
+    if (sfx != null) settings.sfx = Math.max(0, Math.min(3, sfx | 0));
+    FX.setVolumes(settings.music, settings.sfx);
+    saveSettings();
+    FX.play('nav');
+    broadcastState();
+    renderTvMenu();
   }
 
   function setHost(q) {
@@ -356,6 +383,8 @@
     bankUsed = new Set();
     pool = [];
     scoreOrder = [];
+    game.gallery = [];
+    closeGallery(true);
     game.usingOwnWords = settings.wordMode !== 'bank';
     if (game.usingOwnWords && connectedPlayers().length < 3) {
       game.usingOwnWords = false;
@@ -581,6 +610,13 @@
     else if (reason === 'allGuessed') { FX.play('allGuessed'); FX.confetti(70, 960, 600); }
     else FX.play('leave');
     const drew = game.phase === 'drawing' && game.word;
+    if (drew && surface.ops.length && d) {
+      game.gallery.push({
+        word: game.word.text, artist: d.name, artistPid: d.pid, colour: d.colour, face: d.face,
+        author: author ? author.name : null, ops: JSON.parse(JSON.stringify(surface.ops)), loves: game.loves.size,
+        round: game.round + 1, guessed: game.guessed.size
+      });
+    }
     if (drew) {
       showReveal(ribbon, reason, author);
       setPhase('reveal', T.reveal);
@@ -644,12 +680,63 @@
     game.drawerPid = null;
     game.word = null;
     pendingCurtainLabel = 'Final scores!';
+    game.galleryOpen = false;
     setPhase('final');
     broadcastState();
-    setTimeout(() => { FX.play('fanfare'); FX.confetti(240); }, ms(1300));
+    // Podium: third, then second, a drum roll, then the winner.
+    const n = standings.length;
+    if (n >= 3) setTimeout(() => FX.play('podium'), ms(PODIUM.p3 * 1000));
+    if (n >= 2) setTimeout(() => FX.play('podium'), ms(PODIUM.p2 * 1000));
+    setTimeout(() => FX.play('drumroll', 1.6), ms((PODIUM.p1 - 1.7) * 1000));
+    setTimeout(() => { FX.play('cymbal'); FX.play('fanfare'); FX.confetti(260); }, ms(PODIUM.p1 * 1000));
+  }
+
+  /* ---------------- Gallery: every drawing replayed stroke by stroke ---------------- */
+  const PODIUM = { p3: 2.2, p2: 3.4, p1: 6.0, awards: 7.4 };
+  let galleryReplay = null, galleryTimer = null;
+  const galSurface = new DN.Surface($('galCanvas'));
+  function openGallery(i) {
+    if (game.phase !== 'final' || !game.gallery.length) return;
+    const n = game.gallery.length;
+    game.galleryIndex = ((i % n) + n) % n;
+    const first = !game.galleryOpen;
+    game.galleryOpen = true;
+    $('gallery').classList.remove('hidden');
+    if (first) FX.play('whoosh'); else FX.play('page');
+    const g = game.gallery[game.galleryIndex];
+    const card = $('galCard');
+    card.classList.remove('flip'); void card.offsetWidth; card.classList.add('flip');
+    $('galCount').textContent = (game.galleryIndex + 1) + ' / ' + n;
+    $('galWord').textContent = g.word;
+    const ap = { colour: g.colour, face: g.face };
+    $('galArtist').innerHTML = av(ap, 64) + '<span>Drawn by <b>' + esc(g.artist) + '</b></span>';
+    $('galMeta').innerHTML = 'Round ' + g.round + (g.author ? ' · word by ' + esc(g.author) : '') +
+      '<br>' + (g.guessed ? g.guessed + ' guessed it' : 'nobody guessed it') + (g.loves ? ' · ❤️ ' + g.loves : '');
+    sizeGallery();
+    if (galleryReplay) galleryReplay.stop();
+    clearTimeout(galleryTimer);
+    galleryReplay = DN.Replay(galSurface, g.ops, ms(5500), () => {
+      galleryTimer = setTimeout(() => { if (game.galleryOpen) openGallery(game.galleryIndex + 1); }, ms(3500));
+    });
+    broadcastState();
+  }
+  function closeGallery(quiet) {
+    if (galleryReplay) galleryReplay.stop();
+    clearTimeout(galleryTimer);
+    const was = game.galleryOpen;
+    game.galleryOpen = false;
+    $('gallery').classList.add('hidden');
+    if (was && !quiet) broadcastState();
+  }
+  function sizeGallery() {
+    const s = $('stage').getBoundingClientRect().height / 1080 || 1;
+    const dpr = window.devicePixelRatio || 1;
+    const pw = Math.min(1600, 640 * s * dpr);
+    galSurface.setPixelSize(pw, pw * DN.CANVAS_H / DN.CANVAS_W);
   }
 
   function backToLobby(msg) {
+    closeGallery(true);
     hideOverlays();
     game.paused = false;
     game.drawerPid = null;
@@ -830,7 +917,7 @@
       endReason: game.endReason,
       turnId: game.turnId,
       loved: game.loves.has(p.pid),
-      sound: settings.sound,
+      music: settings.music, sfx: settings.sfx,
       settings: settings,
       labels: { timing: TIMINGS[settings.timing].label, wordMode: WORD_MODES[settings.wordMode] },
       usingOwnWords: game.usingOwnWords
@@ -844,7 +931,13 @@
       const author = w && w.author ? byPid(w.author) : null;
       s.reveal = { word: w ? w.text : null, author: author ? author.name : null, gains: game.gains.map((g) => ({ pid: g.pid, pts: g.pts, kind: g.kind })) };
     }
-    if (game.phase === 'final' && game.finalInfo) s.final = game.finalInfo;
+    if (game.phase === 'final' && game.finalInfo) {
+      s.final = game.finalInfo;
+      s.galleryCount = game.gallery.length;
+      s.galleryOpen = game.galleryOpen;
+      s.galleryIndex = game.galleryIndex;
+      s.myDrawings = game.gallery.filter((g) => g.artistPid === p.pid).length;
+    }
     return s;
   }
 
@@ -875,7 +968,10 @@
       FX.curtain(() => { applyScreen(want); renderBody(); }, label);
     }
     $('pausedOverlay').classList.toggle('hidden', !game.paused);
+    FX.setMusic(want === 'final' ? 'final' : want === 'game' ? 'game' : 'lobby');
+    FX.setDuck(game.paused || game.phase === 'drawing' || game.galleryOpen);
     renderBody();
+    renderTvMenu();
   }
   function applyScreen(name) {
     shownScreen = name;
@@ -1094,20 +1190,33 @@
     if (key !== finalKey) {
       finalKey = key;
       const standings = f.standings.map(byPid).filter(Boolean);
-      const w = standings[0];
-      const tied = standings.filter((p) => w && p.score === w.score && p !== w);
-      const label = tied.length ? 'ties for the win with ' + tied.map((p) => esc(p.name)).join(' & ') + '!' : 'wins Doodle Night!';
-      $('finalWinner').innerHTML = w ? CROWN + av(w, 260) + '<div class="fw-name">' + esc(w.name) + '</div><div class="fw-pts">' + w.score + ' points</div><div class="fw-label">' + label + '</div>' : '';
-      $('finalList').innerHTML = standings.map((p, i) =>
-        '<div class="fl-row" style="animation-delay:' + (0.6 + (standings.length - i) * 0.18) + 's"><span class="pos">' + (1 + standings.filter((q) => q.score > p.score).length) + '</span>' + av(p, 50) +
+      const place = (p) => 1 + standings.filter((q) => q.score > p.score).length;
+      const top = standings.slice(0, 3);
+      const order = [top[1], top[0], top[2]]; // second, first, third across the podium
+      const delays = [PODIUM.p2, PODIUM.p1, PODIUM.p3];
+      $('podium').innerHTML = order.map((p, i) => {
+        if (!p) return '<div class="pod empty"></div>';
+        const pl = place(p);
+        return '<div class="pod pl' + Math.min(pl, 3) + (i === 1 ? ' first' : '') + '" style="--d:' + delays[i] + '">' +
+          '<div class="pod-top">' + (pl === 1 ? CROWN : '') + av(p, i === 1 ? 190 : 150) +
+          '<div class="pod-name">' + esc(p.name) + '</div><div class="pod-pts">' + p.score + ' pts</div></div>' +
+          '<div class="pod-block"><span>' + pl + '</span></div></div>';
+      }).join('');
+      const rest = standings.slice(3);
+      $('finalRest').innerHTML = rest.map((p, i) =>
+        '<div class="fl-row" style="animation-delay:' + (1.9 + i * 0.12) + 's"><span class="pos">' + place(p) + '</span>' + av(p, 44) +
         '<span class="nm">' + esc(p.name) + '</span><b>' + p.score + '</b></div>').join('');
+      $('finalRest').classList.toggle('hidden', !rest.length);
+      const tiedTop = standings.filter((p) => place(p) === 1);
+      $('finalTitle').textContent = tiedTop.length > 1 ? 'It\'s a tie!' : 'Final scores';
       $('finalAwards').innerHTML = f.awards.map((a, i) => {
         const p = byPid(a.pid);
-        return p ? '<div class="award" style="animation-delay:' + (1.6 + i * 0.25) + 's"><div class="aw-title">' + esc(a.title) + '</div>' + av(p, 56) + '<div class="aw-name">' + esc(p.name) + '</div><div class="aw-detail">' + esc(a.detail) + '</div></div>' : '';
+        return p ? '<div class="award" style="animation-delay:' + (PODIUM.awards + i * 0.35) + 's"><div class="aw-title">' + esc(a.title) + '</div>' + av(p, 56) +
+          '<div class="aw-name">' + esc(p.name) + '</div><div class="aw-detail">' + esc(a.detail) + '</div></div>' : '';
       }).join('');
     }
     const h = host();
-    $('finalStatus').innerHTML = h ? '<b>' + esc(h.name) + '</b> can play again or go back to the lobby' : '';
+    $('finalStatus').innerHTML = h ? '<b>' + esc(h.name) + '</b> can ' + (game.gallery.length ? 'open the gallery, ' : '') + 'play again or go back to the lobby' : '';
   }
 
   /* ---------------- Overlays ---------------- */
@@ -1145,7 +1254,7 @@
     const pw = Math.min(1600, 704 * s * dpr);
     surface.setPixelSize(pw, pw * DN.CANVAS_H / DN.CANVAS_W);
   }
-  addEventListener('resize', fit);
+  addEventListener('resize', () => { fit(); if (game.galleryOpen) sizeGallery(); });
 
   /* ---------------- Join address + QR ---------------- */
   let shownUrl = '';
@@ -1175,30 +1284,80 @@
   }
   setInterval(loadInfo, 15000);
 
-  /* ---------------- Remote control: Back -> exit dialog ---------------- */
+  /* ---------------- Remote control: D-pad menu on the TV ---------------- */
+  let menuFocus = 0, menuItems = [];
+  const menuOpen = () => !$('tvMenu').classList.contains('hidden');
+  function buildMenuItems() {
+    const items = [];
+    const ph = game.phase;
+    if (ph === 'lobby' && connectedPlayers().length) items.push({ label: '▶ Start game', act: () => { closeMenu(); startGame(); } });
+    if (ph === 'writing') items.push({ label: '▶ Start without waiting', act: () => { closeMenu(); beginRounds(); } });
+    if (inGame()) {
+      items.push({ label: game.paused ? '▶ Resume' : '⏸ Pause', act: () => { setPaused(!game.paused); closeMenu(); } });
+      if (TURN_ACTIVE.indexOf(ph) >= 0) items.push({ label: '⏭ Skip this turn', act: () => { closeMenu(); endTurn('hostSkipped'); } });
+    }
+    if (ph === 'final') {
+      if (game.gallery.length) items.push({ label: game.galleryOpen ? '🏆 Back to the scores' : '🖼 Show the gallery', act: () => { closeMenu(); if (game.galleryOpen) closeGallery(); else openGallery(0); } });
+      items.push({ label: '🔁 Play again', act: () => { closeMenu(); backToLobby(); setTimeout(() => { if (game.phase === 'lobby') startGame(); }, ms(1400)); } });
+    }
+    items.push({ label: '🎵 Music: ' + LEVELS[settings.music], adjust: (d) => setVolume(settings.music + d, null), act: () => setVolume((settings.music + 1) % 4, null) });
+    items.push({ label: '🔊 Sound effects: ' + LEVELS[settings.sfx], adjust: (d) => setVolume(null, settings.sfx + d), act: () => setVolume(null, (settings.sfx + 1) % 4) });
+    if (ph !== 'lobby') items.push({ label: '🏠 End game, back to lobby', act: () => { closeMenu(); backToLobby(ph === 'final' ? null : 'The game was ended from the TV.'); } });
+    items.push({ label: '🚪 Exit Doodle Night', act: () => { closeMenu(); openExit(); } });
+    return items;
+  }
+  function renderTvMenu() {
+    if (!menuOpen()) return;
+    menuItems = buildMenuItems();
+    menuFocus = Math.max(0, Math.min(menuFocus, menuItems.length - 1));
+    $('tvMenuItems').innerHTML = menuItems.map((it, i) =>
+      '<div class="tvm-item' + (i === menuFocus ? ' focus' : '') + (it.adjust ? ' adj' : '') + '">' +
+      (it.adjust ? '<span class="arr">◀</span>' : '') + '<span class="lbl">' + esc(it.label) + '</span>' + (it.adjust ? '<span class="arr">▶</span>' : '') + '</div>').join('');
+  }
+  function openMenu() { $('tvMenu').classList.remove('hidden'); menuFocus = 0; renderTvMenu(); FX.play('nav'); }
+  function closeMenu() { $('tvMenu').classList.add('hidden'); }
+
   let dialogFocus = 0;
   function dialogOpen() { return !$('exitDialog').classList.contains('hidden'); }
   function setDialogFocus(i) {
     dialogFocus = i;
     $('exitDialog').querySelectorAll('.tvbtn').forEach((b, j) => b.classList.toggle('focus', j === i));
   }
+  function openExit() { $('exitDialog').classList.remove('hidden'); setDialogFocus(0); }
   function dialogActivate() {
     const act = $('exitDialog').querySelectorAll('.tvbtn')[dialogFocus].dataset.act;
     $('exitDialog').classList.add('hidden');
     if (act === 'exit' && window.AndroidTV) window.AndroidTV.exit();
   }
+  // Called by the app when the remote's Back button is pressed.
   window.tvBack = function () {
     if (dialogOpen()) $('exitDialog').classList.add('hidden');
-    else { $('exitDialog').classList.remove('hidden'); setDialogFocus(0); }
+    else if (menuOpen()) closeMenu();
+    else openMenu();
     FX.play('nav');
     return true;
   };
+  const isOk = (e) => e.key === 'Enter' || e.key === ' ' || e.keyCode === 23 || e.keyCode === 66;
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape' || e.key === 'Backspace' || e.key === 'GoBack' || e.key === 'BrowserBack') { e.preventDefault(); window.tvBack(); return; }
-    if (!dialogOpen()) return;
-    if (e.key === 'ArrowLeft') { setDialogFocus(0); FX.play('nav'); }
-    else if (e.key === 'ArrowRight') { setDialogFocus(1); FX.play('nav'); }
-    else if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 23) { e.preventDefault(); dialogActivate(); }
+    if (dialogOpen()) {
+      if (e.key === 'ArrowLeft') { setDialogFocus(0); FX.play('nav'); }
+      else if (e.key === 'ArrowRight') { setDialogFocus(1); FX.play('nav'); }
+      else if (isOk(e)) { e.preventDefault(); dialogActivate(); }
+      return;
+    }
+    if (menuOpen()) {
+      e.preventDefault();
+      const it = menuItems[menuFocus];
+      if (e.key === 'ArrowDown') { menuFocus = (menuFocus + 1) % menuItems.length; FX.play('nav'); renderTvMenu(); }
+      else if (e.key === 'ArrowUp') { menuFocus = (menuFocus - 1 + menuItems.length) % menuItems.length; FX.play('nav'); renderTvMenu(); }
+      else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && it && it.adjust) it.adjust(e.key === 'ArrowLeft' ? -1 : 1);
+      else if (isOk(e) && it) it.act();
+      return;
+    }
+    // In the gallery, left and right flick between drawings.
+    if (game.galleryOpen && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { openGallery(game.galleryIndex + (e.key === 'ArrowLeft' ? -1 : 1)); return; }
+    if (isOk(e) || e.key === 'ContextMenu' || e.key === 'm' || e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); openMenu(); }
   });
 
   /* ---------------- Start ---------------- */
@@ -1206,5 +1365,5 @@
   render();
   loadInfo();
   connect();
-  window.__dn = { players: () => players, game, surface, settings, pool: () => pool };
+  window.__dn = { players: () => players, game, surface, settings, pool: () => pool, openMenu, tvBack: () => window.tvBack() };
 })();

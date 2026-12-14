@@ -6,6 +6,7 @@
   const esc = DN.escapeHtml;
   const av = (p, size) => DN.avatarSVG(DN.PLAYER_COLOURS[p.colour], p.face, size);
   const DIFF_LABEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+  const LEVELS = ['Off', 'Low', 'Medium', 'High'];
 
   /* ---------------- Identity (kept so a dropped phone rejoins as the same player) ---------------- */
   const store = {
@@ -113,6 +114,7 @@
       }
       case 'ops': turnId = m.turnId; pad.setOps(m.ops || []); break;
       case 'guessResult': onGuessResult(m); break;
+      case 'galleryData': showMyDrawings(m.items || []); break;
       case 'wordsError': showWriteError(m.msg); break;
       case 'kicked':
         bound = false; gone = 'kicked'; state = null;
@@ -574,6 +576,36 @@
     }
     $('playAgainBtn').classList.toggle('hidden', !s.isHost);
     $('toLobbyBtn').classList.toggle('hidden', !s.isHost);
+    $('galleryBtn').classList.toggle('hidden', !s.isHost || !s.galleryCount);
+    $('galleryBtn').textContent = s.galleryOpen ? '🏆 Back to the scores' : '🖼️ Show the gallery';
+    $('galleryCtl').classList.toggle('hidden', !s.isHost || !s.galleryOpen);
+    $('saveBtn').classList.toggle('hidden', !s.myDrawings);
+    $('saveBtn').textContent = s.myDrawings === 1 ? '💾 Save my drawing' : '💾 Save my ' + (s.myDrawings || 0) + ' drawings';
+  }
+  $('galleryBtn').addEventListener('click', () => send({ t: state && state.galleryOpen ? 'closeGallery' : 'showGallery' }));
+  $('galPrev').addEventListener('click', () => send({ t: 'galleryStep', d: -1 }));
+  $('galNext').addEventListener('click', () => send({ t: 'galleryStep', d: 1 }));
+  $('saveBtn').addEventListener('click', () => { send({ t: 'galleryData' }); $('saveBtn').textContent = 'Getting your drawings…'; });
+
+  // Render each of your drawings to a picture you can keep.
+  function showMyDrawings(items) {
+    const mine = items.filter((g) => state && g.artistPid === state.you.pid);
+    if (!mine.length) return;
+    let h = '<h2 class="sheet-h">Your drawings</h2><p class="sheet-note">Tap Save, or press and hold a picture to save it to your phone.</p><div class="my-drawings">';
+    mine.forEach((g, i) => {
+      const c = document.createElement('canvas');
+      const surf = new DN.Surface(c);
+      surf.setOps(g.ops);
+      surf.setPixelSize(800, 1000);
+      const url = c.toDataURL('image/png');
+      const name = 'doodle-night-' + g.word.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.png';
+      h += '<div class="md"><img src="' + url + '" alt="' + esc(g.word) + '"><div class="md-word">' + esc(g.word) + '</div><a class="md-save" download="' + name + '" href="' + url + '">Save</a></div>';
+    });
+    h += '</div><button class="sheet-btn close" data-a="close">Close</button>';
+    sheetMode = 'drawings';
+    $('sheetCard').innerHTML = h;
+    $('sheet').classList.remove('hidden');
+    render();
   }
   $('playAgainBtn').addEventListener('click', () => send({ t: 'playAgain' }));
   $('toLobbyBtn').addEventListener('click', () => send({ t: 'toLobby' }));
@@ -622,6 +654,7 @@
     if (sheetMode === 'menu') openSheet();
     else if (sheetMode === 'player') { if (!state.isHost || !state.players.some((q) => q.pid === sheetPid)) closeSheet(); }
     else if (sheetMode === 'settings') { if (!state.isHost || state.phase !== 'lobby') closeSheet(); else openSettings(); }
+    else if (sheetMode === 'drawings' && state.phase !== 'final') closeSheet();
   }
   function openSheet() {
     if (!state) return;
@@ -637,8 +670,10 @@
         if (['intro', 'pick', 'countdown', 'drawing'].indexOf(s.phase) >= 0 && !s.isDrawer) h += '<button class="sheet-btn" data-a="skipDrawer">Skip ' + esc(s.drawer ? s.drawer.name : 'drawer') + '\'s turn</button>';
       }
       if (s.phase === 'writing') h += '<button class="sheet-btn" data-a="startRounds">Start without waiting</button>';
+      if (s.phase === 'final' && s.galleryCount) h += '<button class="sheet-btn" data-a="' + (s.galleryOpen ? 'closeGallery' : 'showGallery') + '">' + (s.galleryOpen ? '🏆 Back to the scores' : '🖼️ Show the gallery') + '</button>';
       if (s.phase !== 'lobby') h += '<button class="sheet-btn" data-a="toLobby">End game and go back to lobby</button>';
-      h += '<button class="sheet-btn" data-a="sound">' + (s.sound ? '🔊 TV sound effects: On' : '🔇 TV sound effects: Off') + '</button>';
+      h += '<button class="sheet-btn" data-a="music">🎵 TV music: ' + LEVELS[s.music] + '</button>';
+      h += '<button class="sheet-btn" data-a="sfx">🔊 TV sound effects: ' + LEVELS[s.sfx] + '</button>';
       const others = s.players.filter((p) => p.pid !== s.you.pid);
       if (others.length) {
         h += '<div class="sheet-title">Players</div>';
@@ -681,6 +716,8 @@
       '<div class="sheet-title">Drawing time</div>' + seg('timing', [['classic', 'Classic<small>75 / 60 / 45s</small>'], ['relaxed', 'Relaxed<small>90s</small>'], ['quick', 'Quick<small>45s</small>']], st.timing) +
       '<div class="sheet-title">Words</div>' + seg('wordMode', [['ours', 'Our words'], ['mix', 'Ours + built-in'], ['bank', 'Built-in only']], st.wordMode) +
       (st.wordMode !== 'bank' ? '<div class="sheet-title">Words each player writes</div>' + seg('wordsEach', [[2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], st.wordsEach) : '') +
+      '<div class="sheet-title">TV music</div>' + seg('music', LEVELS.map((l, i) => [i, l]), state.music) +
+      '<div class="sheet-title">TV sound effects</div>' + seg('sfx', LEVELS.map((l, i) => [i, l]), state.sfx) +
       '<div class="sheet-title">Options</div>' +
       toggle('hints', '💡 Letter hints as time runs out', st.hints) +
       toggle('showWrong', '💬 Show wrong guesses on the TV', st.showWrong) +
@@ -694,6 +731,7 @@
   $('menuBtn').addEventListener('click', openSheet);
   $('sheet').addEventListener('click', (e) => {
     if (e.target === $('sheet')) return closeSheet();
+    if (e.target.closest('a.md-save')) return;
     const b = e.target.closest('button');
     if (!b) return;
     if (sheetMode === 'settings' && b.closest('[data-k]')) {
@@ -701,6 +739,7 @@
       let v = b.dataset.v;
       if (v === 'true' || v === 'false') v = v === 'true';
       else if (/^\d+$/.test(v)) v = +v;
+      if (k === 'music' || k === 'sfx') { const o = { t: 'volume' }; o[k] = v; send(o); buzz(10); return; }
       const s = {}; s[k] = v;
       send({ t: 'settings', s });
       buzz(10);
@@ -719,7 +758,8 @@
       if (p && confirm('Hand the crown to ' + p.name + '? They\'ll control the game.')) send({ t: 'makeHost', pid });
       return closeSheet();
     }
-    if (a === 'sound') { send({ t: 'sound', on: !state.sound }); return; }
+    if (a === 'music') { send({ t: 'volume', music: (state.music + 1) % 4 }); return; }
+    if (a === 'sfx') { send({ t: 'volume', sfx: (state.sfx + 1) % 4 }); return; }
     if (a === 'leave') {
       if (!confirm('Leave the game?')) return;
       send({ t: 'leave' });

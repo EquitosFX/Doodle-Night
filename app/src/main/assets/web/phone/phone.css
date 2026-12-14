@@ -241,3 +241,12 @@ h1 { font-size: 30px; font-weight: 700; text-align: center; line-height: 1.15; }
 .md-save { display: block; background: var(--purple); color: #fff; text-decoration: none; border-radius: 999px; padding: 8px; font-size: 15px; font-weight: 700; }
 
 .update-btn { background: var(--yellow) !important; color: var(--ink) !important; font-weight: 700; }
+
+.wi-wrap { display: flex; gap: 6px; }
+.wi-wrap .word-input { flex: 1; min-width: 0; }
+.dice { flex: none; width: 46px; border: 2px solid #e3e3ee; background: #f6f6fb; border-radius: 12px; font-size: 22px; padding: 0; }
+.dice.roll { animation: roll .5s ease-out; }
+@keyframes roll { 50% { transform: rotate(200deg) scale(1.2); } 100% { transform: rotate(360deg); } }
+.word-input.flash { animation: flashIn .6s; }
+@keyframes flashIn { 0% { background: #fff3b0; } }
+.lobby-settings .adult-chip { background: #ff3d6e; }

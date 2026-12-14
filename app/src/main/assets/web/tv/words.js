@@ -63,6 +63,31 @@
       three little pigs, sleeping beauty, frog prince, knight in shining armour, damsel in distress`)
   };
 
+  // Adult mode: rude, crude and cheeky words for grown-up game nights.
+  const ADULT = {
+    easy: list(`boobs, bum, willy, fart, poo, wee, knickers, bra, thong, nipple, bottom, belly button,
+      toilet roll, condom, beer, wine, shots, hangover, kiss, snog, hickey, love bite, sexy, naked,
+      skinny dipping, lingerie, strip, stripper, tequila, vodka, burp, booze, pint, kebab at 3am, pole dance,
+      handcuffs, whip, sex, dildo, tits, arse, dick, balls, knob, bollocks, shag, horny, butt plug, lube,
+      smooch, flirt, cheeky bum, bikini, mankini, hot tub, sauna, spank, moan, bed`),
+    medium: list(`walk of shame, one night stand, booty call, morning after, lap dance, strip poker, beer goggles,
+      drunk text, dirty dancing, stag do, hen party, sugar daddy, cougar, toy boy, sex toy, vibrator, love handles,
+      muffin top, beer belly, camel toe, moose knuckle, builder's bum, wardrobe malfunction, brazilian wax,
+      nudist beach, sex on the beach, friends with benefits, threesome, spin the bottle, truth or dare,
+      seven minutes in heaven, quickie, kinky, foreplay, orgasm, fake orgasm, bum crack, wedgie, streaker,
+      mile high club, pole dancer, chippendales, tinder date, dick pic, nudes, sexting, porn star, blow job,
+      hand job, 69, doggy style, missionary, cowgirl, spooning, safe word, gimp suit, nipple tassels,
+      edible underwear, fluffy handcuffs, sexy nurse, french kiss, hangover cure, pub crawl, jägerbomb, drinking game`),
+    hard: list(`fifty shades of grey, netflix and chill, morning wood, blue balls, the birds and the bees,
+      wet dream, premature ejaculation, performance anxiety, erectile dysfunction, walk-in on your parents,
+      caught with your pants down, coming out of the closet, the big O, playing hard to get, friend zone,
+      third wheel, rebound, ghosting, catfish, booty shaking, twerking, motorboating, teabagging, skinny dipping at midnight,
+      sex dungeon, swingers party, open relationship, size matters, below the belt, getting lucky, back door,
+      happy ending, wandering hands, sloppy seconds, kiss and tell, shotgun wedding, drunk dial, beer pong,
+      body shots, tequila sunrise, puking in a taxi, losing your virginity, the morning after pill, pregnancy test,
+      dirty talk, role play, safe sex, glory hole, golden shower, rusty trombone, dutch oven, smelly fart in a lift`)
+  };
+
   // A short list of words not allowed when the swear filter is on (matched as whole words).
   const BLOCKED = list(`fuck, fucking, fucker, shit, shite, bitch, bastard, cunt, wanker, twat, dick, cock, prick,
     piss, pissed, arse, arsehole, asshole, bollocks, bellend, slag, slut, whore, tits, knob, nob, nonce, minge, fanny`);
@@ -118,5 +143,5 @@
     return words.some((w) => BLOCKED.indexOf(w) >= 0);
   }
 
-  global.WORDBANK = { WORDS, normalise, isMatch, isClose, isRude };
+  global.WORDBANK = { WORDS, ADULT, normalise, isMatch, isClose, isRude };
 })(window);

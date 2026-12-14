@@ -364,3 +364,7 @@ body { font-family: Fredoka, 'Trebuchet MS', sans-serif; font-weight: 600; color
 .uo-bar { height: 38px; border-radius: 999px; background: #ececf4; overflow: hidden; }
 .uo-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ff5d8f, #ffd23f); border-radius: 999px; transition: width .3s; }
 .uo-text { font-size: 30px; margin-top: 20px; color: #555; font-weight: 500; }
+
+.settings-summary .adult-chip { background: #ff3d6e; }
+
+.in-writing .toasts { top: 262px; bottom: auto; right: auto; left: 50%; transform: translateX(-50%); align-items: center; }

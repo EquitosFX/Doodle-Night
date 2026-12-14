@@ -31,7 +31,7 @@
   const conns = new Map();
   const settings = {
     music: 1, sfx: 2, rounds: 3, timing: 'classic', wordsEach: 4, wordMode: 'ours',
-    hints: true, showWrong: true, authorBonus: true, filter: true
+    hints: true, showWrong: true, authorBonus: true, filter: true, adult: false
   };
   // Settings are remembered on the TV between games and app restarts.
   try {
@@ -53,6 +53,7 @@
     feed: [],
     finalInfo: null,
     usingOwnWords: true,
+    drawOwn: false,       // with fewer than 3 players, everyone draws their own secret words
     gallery: [],          // finished drawings: {word, artist, author, ops, loves, round}
     galleryOpen: false, galleryIndex: 0
   };
@@ -207,6 +208,15 @@
         }
         break;
       case 'words': onWords(p, m); break;
+      case 'suggest': {
+        if (game.phase !== 'writing') break;
+        const diff = DIFFS.indexOf(m.diff) >= 0 ? m.diff : 'medium';
+        const taken = new Set(players.flatMap((q) => (q.words || []).map((w) => w.text.toLowerCase())));
+        const opts = bankList(diff).filter((t) => !taken.has(t.toLowerCase()));
+        const text = opts[Math.floor(Math.random() * opts.length)] || '';
+        sendTo(p.conn, { t: 'suggestion', row: m.row | 0, text });
+        break;
+      }
 
       case 'react': {
         const i = m.i | 0, now = Date.now();
@@ -269,7 +279,9 @@
     if (s.timing && TIMINGS[s.timing]) settings.timing = s.timing;
     if (s.wordsEach != null) settings.wordsEach = Math.max(2, Math.min(6, s.wordsEach | 0));
     if (s.wordMode && WORD_MODES[s.wordMode]) settings.wordMode = s.wordMode;
-    ['hints', 'showWrong', 'authorBonus', 'filter'].forEach((k) => { if (s[k] != null) settings[k] = !!s[k]; });
+    ['hints', 'showWrong', 'authorBonus', 'filter', 'adult'].forEach((k) => { if (s[k] != null) settings[k] = !!s[k]; });
+    if (s.adult === true) settings.filter = false;   // adult mode turns the family-friendly filter off
+    if (s.filter === true) settings.adult = false;
     saveSettings();
     FX.play('nav');
     broadcastState();
@@ -388,10 +400,8 @@
     game.gallery = [];
     closeGallery(true);
     game.usingOwnWords = settings.wordMode !== 'bank';
-    if (game.usingOwnWords && connectedPlayers().length < 3) {
-      game.usingOwnWords = false;
-      toast('Your own words need 3 or more players, so this game uses built-in words', 6000);
-    }
+    game.drawOwn = connectedPlayers().length < 3;
+    if (game.usingOwnWords && game.drawOwn) toast('Just a few of you, so everyone draws their own secret words', 6000);
     if (game.usingOwnWords) { setPhase('writing'); broadcastState(); }
     else beginRounds();
   }
@@ -463,13 +473,15 @@
     const out = [];
     const guessers = connectedPlayers().filter((p) => p.pid !== d.pid);
     const takeCustom = (diff) => {
-      const c = pool.filter((w) => !w.used && w.author !== d.pid && (!diff || w.diff === diff) && out.indexOf(w) < 0 &&
-        // Skip a word whose author would be the only person able to guess it.
-        !(guessers.length === 1 && guessers[0].pid === w.author));
+      const c = pool.filter((w) => !w.used && (!diff || w.diff === diff) && out.indexOf(w) < 0 &&
+        (game.drawOwn ? w.author === d.pid
+          // Never your own word, and never one whose writer would be the only person able to guess it.
+          : w.author !== d.pid && !(guessers.length === 1 && guessers[0].pid === w.author)));
       return c.length ? c[Math.floor(Math.random() * c.length)] : null;
     };
     const takeBank = (diff) => {
-      const options = WORDBANK.WORDS[diff].filter((t) => !bankUsed.has(t) && !out.some((w) => w.text === t));
+      let options = bankList(diff).filter((t) => !bankUsed.has(t) && !out.some((w) => w.text === t));
+      if (!options.length && settings.adult) options = WORDBANK.WORDS[diff].filter((t) => !bankUsed.has(t) && !out.some((w) => w.text === t));
       if (!options.length) return null;
       const t = options[Math.floor(Math.random() * options.length)];
       return { id: 'b' + (nextWordId++), text: t, diff, author: null, bank: true };
@@ -485,6 +497,8 @@
     });
     return out.sort((a, b) => DIFFS.indexOf(a.diff) - DIFFS.indexOf(b.diff));
   }
+
+  const bankList = (diff) => settings.adult ? WORDBANK.ADULT[diff] : WORDBANK.WORDS[diff];
 
   function chooseWord(w) {
     if (game.phase !== 'pick' || !w) return;
@@ -597,7 +611,7 @@
     game.endReason = reason;
     hideOverlays();
     const author = game.word && game.word.author ? byPid(game.word.author) : null;
-    if (game.phase === 'drawing' && game.word && settings.authorBonus && author && game.guessed.size > 0) {
+    if (game.phase === 'drawing' && game.word && settings.authorBonus && author && author.pid !== game.drawerPid && game.guessed.size > 0) {
       const b = AUTHOR_BONUS * multiplier();
       author.score += b; addGain(author.pid, b, 'author');
     }
@@ -923,7 +937,8 @@
       update: p.pid === hostPid && upd ? { state: upd.state, current: upd.current, available: upd.available, ready: updateReady() } : null,
       settings: settings,
       labels: { timing: TIMINGS[settings.timing].label, wordMode: WORD_MODES[settings.wordMode] },
-      usingOwnWords: game.usingOwnWords
+      usingOwnWords: game.usingOwnWords,
+      drawOwn: game.drawOwn
     };
     if (game.phase === 'writing') { s.myWords = p.words || []; s.myWordsDone = !!p.wordsDone; s.wordsEach = settings.wordsEach; }
     if (game.phase === 'pick' && isDrawer) s.choices = (game.choices || []).map((c) => ({ id: c.id, text: c.text, diff: c.diff, pts: BASE[c.diff] * multiplier() }));
@@ -980,7 +995,8 @@
   function applyScreen(name) {
     shownScreen = name;
     SCREENS.forEach((s) => $(s).classList.toggle('hidden', s !== name));
-    $('stage').classList.toggle('in-lobby', name === 'lobby' || name === 'writing');
+    $('stage').classList.toggle('in-lobby', name === 'lobby');
+    $('stage').classList.toggle('in-writing', name === 'writing');
   }
   function renderBody() {
     if (!$('lobby').classList.contains('hidden')) renderLobby();
@@ -1049,7 +1065,8 @@
       '<span>🔁 ' + settings.rounds + ' round' + (settings.rounds > 1 ? 's' : '') + '</span>' +
       '<span>⏱️ ' + TIMINGS[settings.timing].label + '</span>' +
       '<span>📝 ' + esc(words) + '</span>' +
-      (settings.hints ? '<span>💡 Letter hints</span>' : '');
+      (settings.hints ? '<span>💡 Letter hints</span>' : '') +
+      (settings.adult ? '<span class="adult-chip">🔞 Adult mode</span>' : '');
   }
 
   const writeEls = [];
@@ -1063,7 +1080,9 @@
     const cp = connectedPlayers();
     const ready = cp.filter((p) => p.wordsDone).length;
     const h = host();
-    $('writeSub').textContent = 'Write ' + settings.wordsEach + ' words on your phone for the others to draw. Don\'t let anyone see!';
+    $('writeSub').textContent = game.drawOwn
+      ? 'Write ' + settings.wordsEach + ' words on your phone that you\'ll draw for the others to guess. Keep them secret!'
+      : 'Write ' + settings.wordsEach + ' words on your phone for the others to draw. Don\'t let anyone see!';
     $('writeStatus').innerHTML = ready + ' of ' + cp.length + ' ready' +
       (ready < cp.length && h ? ' · <b>' + esc(h.name) + '</b> can start without waiting' : '');
   }

@@ -118,6 +118,14 @@
       case 'guessResult': onGuessResult(m); break;
       case 'galleryData': showMyDrawings(m.items || []); break;
       case 'wordsError': showWriteError(m.msg); break;
+      case 'suggestion': {
+        if (!m.text || !writeDraft[m.row]) break;
+        writeDraft[m.row].text = m.text;
+        const input = document.querySelector('.write-row[data-i="' + m.row + '"] .word-input');
+        if (input) { input.value = m.text; input.classList.remove('flash'); void input.offsetWidth; input.classList.add('flash'); }
+        saveDraftSoon();
+        break;
+      }
       case 'kicked':
         bound = false; gone = 'kicked'; state = null;
         showGone('The host removed you from the game');
@@ -291,7 +299,8 @@
     if (u && u.ready) $('updateBtn').textContent = '⬆️ Update the TV app to build ' + u.available;
     const st = s.settings;
     $('lobbySettings').innerHTML = '<span>' + st.rounds + ' round' + (st.rounds > 1 ? 's' : '') + '</span><span>' + esc(s.labels.timing) + '</span><span>' +
-      esc(s.labels.wordMode) + (st.wordMode !== 'bank' ? ' · ' + st.wordsEach + ' each' : '') + '</span>';
+      esc(s.labels.wordMode) + (st.wordMode !== 'bank' ? ' · ' + st.wordsEach + ' each' : '') + '</span>' +
+      (st.adult ? '<span class="adult-chip">🔞 Adult mode</span>' : '');
     const canManage = s.isHost && s.players.length > 1;
     $('lobbyHint').classList.toggle('hidden', !canManage);
     $('lobbyPlayers').innerHTML = s.players.map((p) =>
@@ -310,7 +319,9 @@
       writeDraft = Array.from({ length: n }, (_, i) => mine[i] ? { text: mine[i].text, diff: mine[i].diff } : (writeDraft[i] || { text: '', diff: ['easy', 'medium', 'hard', 'medium', 'easy', 'hard'][i] }));
       buildWriteList();
     }
-    $('writeIntro').textContent = 'Write ' + n + ' words or phrases for the others to draw, and say how hard each one is. Keep them secret!';
+    $('writeIntro').textContent = s.drawOwn
+      ? 'Write ' + n + ' words or phrases that YOU will draw for the others to guess, and say how hard each one is. Stuck? Tap 🎲 for an idea.'
+      : 'Write ' + n + ' words or phrases for the others to draw, and say how hard each one is. Stuck? Tap 🎲 for an idea.';
     const done = !!s.myWordsDone;
     $('writeList').classList.toggle('hidden', done);
     $('writeDoneBtn').classList.toggle('hidden', done);
@@ -324,7 +335,8 @@
   function buildWriteList() {
     $('writeList').innerHTML = writeDraft.map((w, i) =>
       '<div class="write-row" data-i="' + i + '"><span class="num">' + (i + 1) + '</span>' +
-      '<input class="word-input" maxlength="30" value="' + esc(w.text) + '" placeholder="Word or phrase" autocomplete="off" autocapitalize="none" spellcheck="true" enterkeyhint="next">' +
+      '<div class="wi-wrap"><input class="word-input" maxlength="30" value="' + esc(w.text) + '" placeholder="Word or phrase" autocomplete="off" autocapitalize="none" spellcheck="true" enterkeyhint="next">' +
+      '<button class="dice" data-row="' + i + '" aria-label="Suggest a word">🎲</button></div>' +
       '<div class="diff-pick">' + ['easy', 'medium', 'hard'].map((d) =>
         '<button class="dp ' + d + (w.diff === d ? ' sel' : '') + '" data-d="' + d + '">' + DIFF_LABEL[d] + '</button>').join('') + '</div></div>').join('');
   }
@@ -346,6 +358,14 @@
     if (i >= 0 && i < inputs.length - 1) inputs[i + 1].focus(); else e.target.blur();
   });
   $('writeList').addEventListener('click', (e) => {
+    const dice = e.target.closest('.dice');
+    if (dice) {
+      const i = +dice.dataset.row;
+      send({ t: 'suggest', row: i, diff: writeDraft[i].diff });
+      dice.classList.remove('roll'); void dice.offsetWidth; dice.classList.add('roll');
+      buzz(15);
+      return;
+    }
     const b = e.target.closest('.dp');
     if (!b) return;
     const row = b.closest('.write-row');
@@ -735,7 +755,8 @@
       toggle('showWrong', '💬 Show wrong guesses on the TV', st.showWrong) +
       toggle('authorBonus', '📝 Bonus for the word\'s writer', st.authorBonus) +
       toggle('filter', '🧼 Family-friendly filter', st.filter) +
-      '<p class="sheet-note">Points go ×2 in round 2 and ×3 from round 3 onwards. Your own words need 3 or more players.</p>' +
+      toggle('adult', '🔞 Adult mode: rude words, no filter', st.adult) +
+      '<p class="sheet-note">Points go ×2 in round 2 and ×3 from round 3 onwards. With 3 or more players, someone else draws your words. With 2, you each draw your own. Adult mode swaps the built-in words and 🎲 ideas for rude ones.</p>' +
       '<button class="sheet-btn close" data-a="close">Done</button>';
     $('sheet').classList.remove('hidden');
   }

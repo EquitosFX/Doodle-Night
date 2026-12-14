@@ -251,6 +251,8 @@
       case 'toLobby': if (isHost && game.phase !== 'lobby') backToLobby(game.phase === 'final' ? null : 'The host ended the game.'); break;
       case 'playAgain': if (isHost && game.phase === 'final') { backToLobby(); setTimeout(() => { if (game.phase === 'lobby') startGame(); }, ms(1400)); } break;
       case 'volume': if (isHost) setVolume(m.music, m.sfx); break;
+      case 'updateApp': if (isHost) installUpdate(); break;
+      case 'checkUpdate': if (isHost) checkForUpdate(); break;
       case 'showGallery': if (isHost && game.phase === 'final') openGallery(0); break;
       case 'galleryStep': if (isHost && game.galleryOpen) openGallery(game.galleryIndex + (m.d < 0 ? -1 : 1)); break;
       case 'closeGallery': if (isHost) closeGallery(); break;
@@ -918,6 +920,7 @@
       turnId: game.turnId,
       loved: game.loves.has(p.pid),
       music: settings.music, sfx: settings.sfx,
+      update: p.pid === hostPid && upd ? { state: upd.state, current: upd.current, available: upd.available, ready: updateReady() } : null,
       settings: settings,
       labels: { timing: TIMINGS[settings.timing].label, wordMode: WORD_MODES[settings.wordMode] },
       usingOwnWords: game.usingOwnWords
@@ -969,6 +972,7 @@
     }
     $('pausedOverlay').classList.toggle('hidden', !game.paused);
     FX.setMusic(want === 'final' ? 'final' : want === 'game' ? 'game' : 'lobby');
+    if (typeof renderUpdate === 'function' && upd) renderUpdate(upd);
     FX.setDuck(game.paused || game.phase === 'drawing' || game.galleryOpen);
     renderBody();
     renderTvMenu();
@@ -1247,14 +1251,26 @@
   }
 
   /* ---------------- Layout ---------------- */
+  // Scale the 1920x1080 stage to whatever size the screen really is. The TV's built-in browser can
+  // report its size late or change it after loading, so this keeps checking.
+  let fitW = 0, fitH = 0;
+  function viewSize() {
+    const de = document.documentElement;
+    const w = (window.visualViewport && visualViewport.width) || de.clientWidth || innerWidth;
+    const h = (window.visualViewport && visualViewport.height) || de.clientHeight || innerHeight;
+    return [w, h];
+  }
   function fit() {
-    const s = Math.min(innerWidth / 1920, innerHeight / 1080);
-    $('stage').style.transform = 'translate(' + ((innerWidth - 1920 * s) / 2) + 'px,' + ((innerHeight - 1080 * s) / 2) + 'px) scale(' + s + ')';
+    const [W, H] = viewSize();
+    fitW = W; fitH = H;
+    const s = Math.min(W / 1920, H / 1080);
+    $('stage').style.transform = 'translate(' + ((W - 1920 * s) / 2) + 'px,' + ((H - 1080 * s) / 2) + 'px) scale(' + s + ')';
     const dpr = window.devicePixelRatio || 1;
     const pw = Math.min(1600, 704 * s * dpr);
     surface.setPixelSize(pw, pw * DN.CANVAS_H / DN.CANVAS_W);
   }
   addEventListener('resize', () => { fit(); if (game.galleryOpen) sizeGallery(); });
+  setInterval(() => { const [w, h] = viewSize(); if (w !== fitW || h !== fitH) { fit(); if (game.galleryOpen) sizeGallery(); } }, 500);
 
   /* ---------------- Join address + QR ---------------- */
   let shownUrl = '';
@@ -1284,6 +1300,41 @@
   }
   setInterval(loadInfo, 15000);
 
+  /* ---------------- App updates (handled by the Android side, like Skyfall) ---------------- */
+  let upd = null, userAskedUpdate = false;
+  try { if (window.AndroidTV && AndroidTV.updateState) upd = JSON.parse(AndroidTV.updateState()); } catch (e) { /* not on the TV */ }
+  const updateReady = () => !!upd && upd.available > upd.current && ['available', 'permission', 'failed'].indexOf(upd.state) >= 0;
+  const canUpdateNow = () => game.phase === 'lobby' || game.phase === 'final';
+  window.onUpdate = function (j) {
+    const prev = upd;
+    upd = j;
+    renderUpdate(prev);
+    renderTvMenu();
+    broadcastState();
+  };
+  function checkForUpdate() { if (window.AndroidTV) { userAskedUpdate = true; AndroidTV.checkUpdate(); } }
+  function installUpdate() { if (window.AndroidTV && canUpdateNow()) { userAskedUpdate = true; AndroidTV.installUpdate(); } }
+  function renderUpdate(prev) {
+    const st = upd && upd.state;
+    $('buildTag').textContent = upd ? 'Build ' + upd.current : 'Test build';
+    const banner = $('updateBanner');
+    const showBanner = (st === 'available' || st === 'permission') && game.phase === 'lobby';
+    banner.classList.toggle('hidden', !showBanner);
+    if (st === 'available') banner.innerHTML = '⬆️ <b>Update available</b> (build ' + upd.available + '). Press OK on the remote, or the host can update from their phone.';
+    if (st === 'permission') banner.innerHTML = '⚠️ ' + esc(upd.message);
+    const busy = st === 'downloading' || st === 'installing';
+    $('updateOverlay').classList.toggle('hidden', !busy);
+    if (busy) {
+      $('uoFill').style.width = (st === 'installing' ? 100 : upd.progress) + '%';
+      $('uoText').textContent = st === 'installing' ? 'Installing… press Install if Android asks. The app restarts when it\'s done.' : 'Downloading build ' + upd.available + '… ' + upd.progress + '%';
+    }
+    if (userAskedUpdate && prev && prev.state !== st) {
+      if (st === 'failed') { toast(upd.message, 8000); userAskedUpdate = false; }
+      if (st === 'uptodate') { toast('You\'re on the latest build (' + upd.current + ')', 4000); userAskedUpdate = false; }
+    }
+  }
+  renderUpdate(null);
+
   /* ---------------- Remote control: D-pad menu on the TV ---------------- */
   let menuFocus = 0, menuItems = [];
   const menuOpen = () => !$('tvMenu').classList.contains('hidden');
@@ -1302,6 +1353,10 @@
     }
     items.push({ label: '🎵 Music: ' + LEVELS[settings.music], adjust: (d) => setVolume(settings.music + d, null), act: () => setVolume((settings.music + 1) % 4, null) });
     items.push({ label: '🔊 Sound effects: ' + LEVELS[settings.sfx], adjust: (d) => setVolume(null, settings.sfx + d), act: () => setVolume(null, (settings.sfx + 1) % 4) });
+    if (window.AndroidTV && canUpdateNow() && upd) {
+      if (updateReady()) items.push({ label: '⬆️ Update to build ' + upd.available, act: () => { closeMenu(); installUpdate(); } });
+      else items.push({ label: upd.state === 'checking' ? '🔄 Checking for updates…' : '🔄 Check for updates (build ' + upd.current + ')', act: () => checkForUpdate() });
+    }
     if (ph !== 'lobby') items.push({ label: '🏠 End game, back to lobby', act: () => { closeMenu(); backToLobby(ph === 'final' ? null : 'The game was ended from the TV.'); } });
     items.push({ label: '🚪 Exit Doodle Night', act: () => { closeMenu(); openExit(); } });
     return items;

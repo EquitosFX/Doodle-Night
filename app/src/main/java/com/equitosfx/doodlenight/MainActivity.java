@@ -2,6 +2,7 @@ package com.equitosfx.doodlenight;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.util.Log;
@@ -32,6 +33,7 @@ public class MainActivity extends Activity {
 
     private GameServer server;
     private WebView web;
+    private UpdateManager updates;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -63,15 +65,28 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        s.setUseWideViewPort(true);
-        s.setLoadWithOverviewMode(true);
+        // Lay the page out at the TV's real size with no zooming: the page scales itself to fit.
+        s.setUseWideViewPort(false);
+        s.setLoadWithOverviewMode(false);
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        s.setTextZoom(100);
+        web.setInitialScale(0);
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return false; // keep everything inside the app
             }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pushUpdateState(updates.json());
+                updates.checkOnOpening();
+            }
         });
+        updates = new UpdateManager(this);
+        updates.setListener(this::pushUpdateState);
         web.addJavascriptInterface(new Bridge(), "AndroidTV");
         web.setFocusable(true);
         web.setFocusableInTouchMode(true);
@@ -123,10 +138,26 @@ public class MainActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
 
+    private void pushUpdateState(String json) {
+        if (web != null) web.evaluateJavascript("window.onUpdate && window.onUpdate(" + json + ")", null);
+    }
+
+    private void startInstall() {
+        Intent permission = updates.install();
+        if (permission != null) {
+            try {
+                startActivity(permission);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         if (web != null) web.onResume();
+        // Back from the "install unknown apps" screen with permission granted: carry on with the update.
+        if (updates != null && updates.waitingForPermission() && updates.canInstall()) startInstall();
     }
 
     @Override
@@ -150,6 +181,21 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void exit() {
             runOnUiThread(MainActivity.this::finish);
+        }
+
+        @JavascriptInterface
+        public String updateState() {
+            return updates.json();
+        }
+
+        @JavascriptInterface
+        public void checkUpdate() {
+            updates.check();
+        }
+
+        @JavascriptInterface
+        public void installUpdate() {
+            runOnUiThread(MainActivity.this::startInstall);
         }
     }
 }

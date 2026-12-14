@@ -34,6 +34,10 @@ A drawing-and-guessing party game for the NVIDIA Shield TV (and Google TV), play
 - **Volume:** music and sound effects each have Off, Low, Medium and High, set from the host's phone or the remote. Settings are remembered on the TV.
 - **Remote menu:** press OK or Back on the Shield remote to start, pause, skip, open the gallery, play again, change volumes, end the game or exit, without a phone.
 
+## Updating from inside the app
+
+Like Skyfall, Doodle Night checks GitHub for a newer build each time it opens (at most once every 10 minutes). When one is available, a banner appears in the lobby. Press OK on the remote and choose **Update to build N**, or the host taps **Update the TV app** on their phone. It downloads with a progress bar, checks the file, and Android asks you to confirm the install. The first time, Android asks you to allow Doodle Night to install apps. Allow it and press Back, and the update carries on. Updates are only offered in the lobby or on the final scores, never mid-game.
+
 ## Install on the Shield
 
 Every push to `main` builds a signed APK and publishes it as the **latest** release. Download `doodle-night.apk` from the repo's Releases page and sideload it (for example with Downloader or Send Files to TV). Each new build installs over the old one.

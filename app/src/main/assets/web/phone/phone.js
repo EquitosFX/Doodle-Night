@@ -284,6 +284,9 @@
       $('startBtn').classList.add('hidden');
     }
     $('settingsBtn').classList.toggle('hidden', !s.isHost);
+    const u = s.update;
+    $('updateBtn').classList.toggle('hidden', !(u && u.ready));
+    if (u && u.ready) $('updateBtn').textContent = '⬆️ Update the TV app to build ' + u.available;
     const st = s.settings;
     $('lobbySettings').innerHTML = '<span>' + st.rounds + ' round' + (st.rounds > 1 ? 's' : '') + '</span><span>' + esc(s.labels.timing) + '</span><span>' +
       esc(s.labels.wordMode) + (st.wordMode !== 'bank' ? ' · ' + st.wordsEach + ' each' : '') + '</span>';
@@ -624,6 +627,9 @@
   $('skipBtn').addEventListener('click', () => { if (confirm('Skip your turn?')) send({ t: 'skipTurn' }); });
   $('editBtn').addEventListener('click', startEdit);
   $('settingsBtn').addEventListener('click', openSettings);
+  $('updateBtn').addEventListener('click', () => {
+    if (confirm('Update the TV app now? It closes and restarts, so everyone will need to rejoin.')) send({ t: 'updateApp' });
+  });
   $('lobbyPlayers').addEventListener('click', (e) => {
     const c = e.target.closest('.chip.tappable');
     if (c) openPlayerSheet(+c.dataset.pid);
@@ -672,6 +678,10 @@
       if (s.phase === 'writing') h += '<button class="sheet-btn" data-a="startRounds">Start without waiting</button>';
       if (s.phase === 'final' && s.galleryCount) h += '<button class="sheet-btn" data-a="' + (s.galleryOpen ? 'closeGallery' : 'showGallery') + '">' + (s.galleryOpen ? '🏆 Back to the scores' : '🖼️ Show the gallery') + '</button>';
       if (s.phase !== 'lobby') h += '<button class="sheet-btn" data-a="toLobby">End game and go back to lobby</button>';
+      if (s.update && (s.phase === 'lobby' || s.phase === 'final')) {
+        h += s.update.ready ? '<button class="sheet-btn" data-a="updateApp">⬆️ Update the TV app to build ' + s.update.available + '</button>'
+          : '<button class="sheet-btn" data-a="checkUpdate">🔄 Check the TV app for updates (build ' + s.update.current + ')</button>';
+      }
       h += '<button class="sheet-btn" data-a="music">🎵 TV music: ' + LEVELS[s.music] + '</button>';
       h += '<button class="sheet-btn" data-a="sfx">🔊 TV sound effects: ' + LEVELS[s.sfx] + '</button>';
       const others = s.players.filter((p) => p.pid !== s.you.pid);
@@ -768,6 +778,7 @@
     }
     if (a === 'skipTurn' && !confirm('Skip your turn?')) return;
     if (a === 'toLobby' && !confirm('End the game and go back to the lobby?')) return;
+    if (a === 'updateApp' && !confirm('Update the TV app now? It closes and restarts, so everyone will need to rejoin.')) return;
     send({ t: a });
     closeSheet();
   });

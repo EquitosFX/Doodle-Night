@@ -355,3 +355,12 @@ body { font-family: Fredoka, 'Trebuchet MS', sans-serif; font-weight: 600; color
 .tvm-item.focus { border-color: var(--pink); background: var(--yellow); transform: scale(1.03); }
 .tvm-item.focus .arr { opacity: 1; }
 .tvmenu-hint { text-align: center; font-size: 22px; color: #888; margin-top: 18px; font-weight: 500; }
+
+/* ---------- Updates ---------- */
+.update-banner { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 31; background: var(--yellow); color: var(--ink); font-size: 28px; font-weight: 600; padding: 12px 30px; border-radius: 999px; box-shadow: 0 8px 0 rgba(0,0,0,.25); animation: toastIn .5s cubic-bezier(.2,1.5,.4,1); white-space: nowrap; }
+.update-overlay { position: absolute; inset: 0; z-index: 60; background: rgba(10,5,30,.85); display: flex; align-items: center; justify-content: center; }
+.uo-card { background: #fff; color: var(--ink); border-radius: 40px; padding: 50px 70px; width: 900px; text-align: center; box-shadow: 0 16px 0 rgba(0,0,0,.3); }
+.uo-title { font-size: 56px; font-weight: 700; color: #6c63ff; margin-bottom: 30px; }
+.uo-bar { height: 38px; border-radius: 999px; background: #ececf4; overflow: hidden; }
+.uo-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ff5d8f, #ffd23f); border-radius: 999px; transition: width .3s; }
+.uo-text { font-size: 30px; margin-top: 20px; color: #555; font-weight: 500; }

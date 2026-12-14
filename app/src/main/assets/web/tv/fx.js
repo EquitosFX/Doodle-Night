@@ -165,13 +165,15 @@
       lead: [74, 0, 0, 77, 0, 74, 0, 72, 0, 0, 69, 0, 72, 0, 74, 0, 71, 0, 0, 74, 0, 77, 0, 79, 0, 0, 77, 0, 74, 0, 0, 0,
         76, 0, 0, 79, 0, 76, 0, 74, 0, 0, 71, 0, 72, 0, 76, 0, 73, 0, 0, 76, 0, 79, 0, 81, 0, 79, 0, 76, 0, 73, 0, 0] }
   };
+  TRACKS.speed = Object.assign({}, TRACKS.final, { bpm: 160 });
   function derive(base, mood) {
+    if (mood === 'speed') return Object.assign({}, base, { bpm: Math.round(base.bpm * 1.3) });
     if (mood === 'game') return Object.assign({}, base, { bpm: Math.round(base.bpm * 0.88), lead: null, hat: base.hat.map((h, i) => (i % 8 === 2 ? h : 0)) });
     if (mood === 'final') return Object.assign({}, base, { bpm: Math.round(base.bpm * 1.12) });
     return base;
   }
   const STYLES = { party: TRACKS };
-  Object.keys(STYLE_BASES).forEach((k) => { STYLES[k] = { lobby: derive(STYLE_BASES[k], 'lobby'), game: derive(STYLE_BASES[k], 'game'), final: derive(STYLE_BASES[k], 'final') }; });
+  Object.keys(STYLE_BASES).forEach((k) => { STYLES[k] = { lobby: derive(STYLE_BASES[k], 'lobby'), game: derive(STYLE_BASES[k], 'game'), final: derive(STYLE_BASES[k], 'final'), speed: derive(STYLE_BASES[k], 'speed') }; });
   const STYLE_KEYS = Object.keys(STYLES);
   let musicStyle = 'party', playingStyle = 'party';
 
@@ -328,5 +330,29 @@
     setTimeout(() => el.remove(), 2000);
   }
 
-  global.FX = { floatAt, setMusicStyle, setAppHidden, play, setVolumes, setMusic, setDuck, confetti, curtain, floatReaction };
+  /* ---------------- Announcer ---------------- */
+  // Uses the TV's own text-to-speech through the app; in a desktop browser, the browser's voice.
+  let announcer = true;
+  function setAnnouncer(on) { announcer = !!on; if (!announcer) hush(); }
+  function hush() {
+    try { if (window.AndroidTV && AndroidTV.stopSpeaking) AndroidTV.stopSpeaking(); } catch (e) { /* ignore */ }
+    try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+  }
+  function say(text, delayMs) {
+    if (!announcer || !text) return;
+    const go = () => {
+      if (appHidden) return;
+      try { if (window.AndroidTV && AndroidTV.speak && AndroidTV.speak(text)) return; } catch (e) { /* fall through */ }
+      try {
+        if (!window.speechSynthesis) return;
+        speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'en-GB'; u.rate = 1.05; u.pitch = 1.05;
+        speechSynthesis.speak(u);
+      } catch (e) { /* no voice available */ }
+    };
+    if (delayMs) setTimeout(go, delayMs); else go();
+  }
+
+  global.FX = { say, setAnnouncer, hush, floatAt, setMusicStyle, setAppHidden, play, setVolumes, setMusic, setDuck, confetti, curtain, floatReaction };
 })(window);

@@ -67,6 +67,11 @@
     <button id="updateBtn" class="small-btn update-btn hidden"></button>
     <div id="lobbySettings" class="lobby-settings"></div>
     <button id="editBtn" class="small-btn">✏️ Change name or look</button>
+    <div id="myStats" class="my-stats hidden"></div>
+    <div id="hostExtras" class="host-extras hidden">
+      <button id="hofBtn" class="small-btn">🏆 Hall of Fame</button>
+      <button id="boardBtn" class="small-btn">📊 Leaderboard</button>
+    </div>
     <div class="emote-head soft hint">Make your character react on the TV</div>
     <div id="emoteBar" class="emote-bar"></div>
     <p id="lobbyHint" class="soft hint hidden">Tap a player to pass the crown or remove them</p>
@@ -137,6 +142,7 @@
     <div id="drawPrompt" class="draw-prompt"></div>
     <div id="drawCount" class="guess-count hidden"></div>
     <button id="skipBtn" class="small-btn">Skip</button>
+    <button id="doneDrawBtn" class="small-btn done-btn hidden">✓ Done</button>
   </div>
   <div id="canvasWrap" class="canvas-wrap"><canvas id="pad"></canvas><canvas id="padPreview"></canvas></div>
   <div class="tools">
@@ -154,12 +160,39 @@
   </div>
 </section>
 
+<!-- Write / guess / fake title -->
+<section id="scrTask" class="scr hidden">
+  <div class="scroll centre-col">
+    <div id="taskTimer" class="timer-pill">60</div>
+    <h1 id="taskTitle"></h1>
+    <p id="taskHint" class="soft"></p>
+    <canvas id="taskView" class="task-view hidden"></canvas>
+    <div id="taskForm" class="task-form">
+      <div class="wi-wrap"><input id="taskInput" maxlength="60" placeholder="Type here…" autocomplete="off" autocapitalize="none" spellcheck="true" enterkeyhint="send"><button id="taskDice" class="dice hidden" type="button">🎲</button></div>
+      <div id="taskError" class="error light hidden"></div>
+      <button id="taskSend" class="big-btn">Send</button>
+    </div>
+    <div id="taskSent" class="write-waiting hidden"><div class="done-badge">✓</div><h1>Sent!</h1><p class="soft">Waiting for everyone else… look at the TV.</p></div>
+  </div>
+</section>
+
+<!-- Fake Out vote -->
+<section id="scrVote" class="scr hidden">
+  <div class="scroll centre-col">
+    <div id="voteTimer" class="timer-pill">25</div>
+    <h1>Which is the real title?</h1>
+    <p class="soft">Look at the drawing on the TV</p>
+    <div id="voteList" class="vote-list"></div>
+  </div>
+</section>
+
 <!-- Final scores -->
 <section id="scrFinal" class="scr hidden">
   <div class="scroll centre-col">
     <div id="finalAvatar" class="hero-avatar"></div>
     <h1 id="finalTitle"></h1>
     <p id="finalText" class="soft"></p>
+    <div id="finalBest" class="new-best hidden">⭐ New personal best!</div>
     <div id="finalList" class="final-list"></div>
     <div id="finalAwards" class="final-awards"></div>
     <div id="galleryCtl" class="gallery-ctl hidden">

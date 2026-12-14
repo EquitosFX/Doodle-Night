@@ -8,6 +8,7 @@
   const av = (p, size) => DN.avatarSVG(DN.PLAYER_COLOURS[p.colour], p.face, size, p.hat, p.extra, p.photoV ? photos[p.pid] : '');
   const DIFF_LABEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
   const LEVELS = ['Off', 'Low', 'Medium', 'High'];
+  const CAT_NAMES = { animals: '🐾 Animals', food: '🍕 Food & drink', home: '🏠 Around the house', fantasy: '🧙 Fairy tales', sport: '⚽ Sport & hobbies', jobs: '👩‍🚒 Jobs & people', places: '🗺️ Places & travel', christmas: '🎄 Christmas', british: '🇬🇧 Very British', actions: '🤸 Actions' };
 
   /* ---------------- Identity (kept so a dropped phone rejoins as the same player) ---------------- */
   const store = {
@@ -119,6 +120,8 @@
       case 'ops': turnId = m.turnId; pad.setOps(m.ops || []); break;
       case 'guessResult': onGuessResult(m); break;
       case 'galleryData': showMyDrawings(m.items || []); break;
+      case 'task': onTask(m); break;
+      case 'mError': showTaskError(m.msg); break;
       case 'wordsError': showWriteError(m.msg); break;
       case 'suggestion': {
         if (!m.text || !writeDraft[m.row]) break;
@@ -136,7 +139,7 @@
   }
 
   /* ---------------- Screens ---------------- */
-  const SCREENS = ['scrConnecting', 'scrJoin', 'scrLobby', 'scrWrite', 'scrPick', 'scrWait', 'scrDraw', 'scrFinal', 'scrGone'];
+  const SCREENS = ['scrConnecting', 'scrJoin', 'scrLobby', 'scrWrite', 'scrPick', 'scrWait', 'scrDraw', 'scrFinal', 'scrGone', 'scrTask', 'scrVote'];
   let current = 'scrConnecting';
   function show(id) {
     if (current !== id) {
@@ -358,7 +361,7 @@
     if (s.phase !== 'lobby') editMode = false;
     if (editMode) return;
     $('me').innerHTML = av(you, 34) + '<span>' + esc(you.name) + (s.isHost ? ' 👑' : '') + '</span>';
-    $('barScore').textContent = s.phase === 'lobby' || s.phase === 'writing' ? '' : you.score + ' pts';
+    $('barScore').textContent = s.phase === 'lobby' || s.phase === 'writing' || s.mode === 'telephone' ? '' : you.score + ' pts';
 
     switch (s.phase) {
       case 'lobby': renderLobby(s); break;
@@ -366,10 +369,13 @@
       case 'pick': if (s.isDrawer) renderPick(s); else renderWait(s); break;
       case 'drawing': if (s.isDrawer) renderDraw(s); else renderWait(s); break;
       case 'final': renderFinal(s); break;
+      case 'tWrite': case 'tDraw': case 'tGuess': case 'fDraw': case 'fLie': renderTask(s); break;
+      case 'fVote': renderVote(s); break;
+      case 'tReveal': case 'fResult': renderModeWait(s); break;
       default: renderWait(s);
     }
 
-    const showPause = !!s.paused && ['lobby', 'writing', 'final'].indexOf(s.phase) < 0;
+    const showPause = !!s.paused && ['lobby', 'writing', 'final', 'tReveal'].indexOf(s.phase) < 0;
     $('pausedOverlay').classList.toggle('hidden', !showPause);
     $('resumeBtn').classList.toggle('hidden', !s.isHost);
     $('pausedText').textContent = s.isHost ? 'Everyone\'s waiting on you.' : 'Waiting for the host to resume.';
@@ -395,12 +401,18 @@
       $('startBtn').classList.add('hidden');
     }
     $('settingsBtn').classList.toggle('hidden', !s.isHost);
+    const ms = s.myStats;
+    $('myStats').classList.toggle('hidden', !ms);
+    if (ms) $('myStats').innerHTML = '<b>Your record on this TV</b><span>🎮 ' + ms.games + ' games</span><span>🏆 ' + ms.wins + ' wins</span><span>⭐ best ' + ms.best + '</span><span>✅ ' + ms.guesses + ' guesses</span>';
+    $('hostExtras').classList.toggle('hidden', !s.isHost);
+    $('hofBtn').textContent = s.hofOpen ? '✕ Close Hall of Fame' : '🏆 Hall of Fame (' + (s.hofCount || 0) + ')';
+    $('boardBtn').textContent = s.boardOpen ? '✕ Close leaderboard' : '📊 Leaderboard';
     const u = s.update;
     $('updateBtn').classList.toggle('hidden', !(u && u.ready));
     if (u && u.ready) $('updateBtn').textContent = '⬆️ Update the TV app to build ' + u.available;
     const st = s.settings;
-    $('lobbySettings').innerHTML = '<span>' + st.rounds + ' round' + (st.rounds > 1 ? 's' : '') + '</span><span>' + esc(s.labels.timing) + '</span><span>' +
-      esc(s.labels.wordMode) + (st.wordMode !== 'bank' ? ' · ' + st.wordsEach + ' each' : '') + '</span>' +
+    $('lobbySettings').innerHTML = '<span>🎮 ' + esc(s.modeName) + '</span>' + (st.mode === 'classic' ? '<span>' + st.rounds + ' round' + (st.rounds > 1 ? 's' : '') + (st.speedRound ? ' + ⚡' : '') + '</span><span>' + esc(s.labels.timing) + '</span><span>' +
+      esc(s.labels.wordMode) + (st.wordMode !== 'bank' ? ' · ' + st.wordsEach + ' each' : '') + '</span>' : '') +
       (st.adult ? '<span class="adult-chip">🔞 Adult mode</span>' : '');
     const canManage = s.isHost && s.players.length > 1;
     $('lobbyHint').classList.toggle('hidden', !canManage);
@@ -511,8 +523,10 @@
   /* Drawing */
   function renderDraw(s) {
     show('scrDraw');
+    $('skipBtn').classList.remove('hidden'); $('doneDrawBtn').classList.add('hidden');
     $('scrDraw').classList.toggle('locked', !!s.paused);
     $('drawPrompt').innerHTML = s.word ? 'Draw: <b>' + esc(s.word) + '</b>' : 'Draw anything!';
+    $('drawPrompt').classList.toggle('wrap', !!s.word && s.word.length > 14);
     const dc = $('drawCount');
     dc.classList.toggle('hidden', !s.guessersCount);
     dc.classList.toggle('some', !!s.guessedCount);
@@ -525,6 +539,8 @@
   let introUi = { turnId: null, stage: null, num: null, spinAt: 0, spinIdx: 0 };
   function renderWait(s) {
     show('scrWait');
+    if ($('modeHost')) $('modeHost').innerHTML = '';
+    $('skipBtn').classList.remove('hidden'); $('doneDrawBtn').classList.add('hidden');
     const you = s.you, d = s.drawer;
     const guessing = s.phase === 'drawing' && !s.isDrawer && !s.isAuthor;
     let title = '', text = '', who = d || you, big = '';
@@ -696,6 +712,7 @@
       $('finalAvatar').innerHTML = av(s.you, 130);
       $('finalTitle').textContent = tiedTop ? 'Tied for first! 🏆' : pos === 1 ? 'You won! 🏆' : 'You came ' + ord(pos) + '!';
       $('finalText').textContent = s.you.score + ' points';
+      $('finalBest').classList.toggle('hidden', !s.newBest);
       if (pos === 1) buzz([100, 60, 100, 60, 300]);
       $('finalList').innerHTML = f.standings.map((pid, i) => {
         const p = byPid(pid);
@@ -742,12 +759,153 @@
   $('playAgainBtn').addEventListener('click', () => send({ t: 'playAgain' }));
   $('toLobbyBtn').addEventListener('click', () => send({ t: 'toLobby' }));
 
+  /* ---------------- Telephone + Fake Out ---------------- */
+  let task = null, taskKey = '';
+  const taskSurface = new DN.Surface($('taskView'));
+  function onTask(m) {
+    const fresh = m.key !== taskKey;
+    task = m;
+    if (fresh) {
+      taskKey = m.key;
+      showTaskError('');
+      if (m.type === 'draw') { pad.setOps([]); endActiveStroke(); }
+      if (m.type === 'write' || m.type === 'guess' || m.type === 'lie') $('taskInput').value = '';
+    }
+    render();
+  }
+  function localDraw() { return !!state && (state.phase === 'tDraw' || state.phase === 'fDraw') && !!task && task.type === 'draw'; }
+  function renderTask(s) {
+    if (!task || !s.hasTask || task.type === 'wait') return renderModeWait(s);
+    if (task.type === 'draw') {
+      show('scrDraw');
+      $('drawPrompt').innerHTML = 'Draw: <b>' + esc(task.text || '') + '</b>';
+      $('drawPrompt').classList.add('wrap');
+      $('skipBtn').classList.add('hidden');
+      $('doneDrawBtn').classList.toggle('hidden', !!s.submitted);
+      $('drawCount').classList.add('hidden');
+      $('scrDraw').classList.toggle('locked', !!s.submitted || !!s.paused);
+      if (s.submitted) $('drawPrompt').innerHTML = '✓ Sent! Waiting for the others…';
+      return;
+    }
+    show('scrTask');
+    $('taskTitle').textContent = task.title || '';
+    $('taskHint').textContent = task.hint || (task.type === 'guess' ? 'Describe it in a few words.' : '');
+    $('taskHint').classList.toggle('hidden', !$('taskHint').textContent);
+    $('taskDice').classList.toggle('hidden', task.type !== 'write');
+    const view = $('taskView');
+    const needView = task.type === 'guess' || task.type === 'lie';
+    view.classList.toggle('hidden', !needView);
+    if (needView && view.dataset.k !== taskKey) {
+      view.dataset.k = taskKey;
+      requestAnimationFrame(() => {
+        const w = Math.min(view.parentElement.clientWidth - 40, 300);
+        view.style.width = w + 'px'; view.style.height = (w * 1.25) + 'px';
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        taskSurface.setPixelSize(w * dpr, w * 1.25 * dpr);
+        taskSurface.setOps(task.ops || []);
+      });
+    }
+    $('taskInput').placeholder = task.type === 'write' ? 'e.g. a cat on a skateboard' : task.type === 'lie' ? 'Your fake title…' : 'I think it\'s…';
+    $('taskForm').classList.toggle('hidden', !!s.submitted);
+    $('taskSent').classList.toggle('hidden', !s.submitted);
+  }
+  function showTaskError(msg) { const el = $('taskError'); el.textContent = msg || ''; el.classList.toggle('hidden', !msg); if (msg) buzz([30, 40, 30]); }
+  let taskDraftTimer = null;
+  $('taskInput').addEventListener('input', () => {
+    clearTimeout(taskDraftTimer);
+    taskDraftTimer = setTimeout(() => send({ t: 'mText', text: $('taskInput').value, done: false }), 600);
+  });
+  function sendTaskText() {
+    const text = $('taskInput').value.trim();
+    if (!text) { showTaskError('Type something first!'); return; }
+    showTaskError('');
+    send({ t: 'mText', text, done: true });
+    $('taskInput').blur();
+    buzz(30);
+  }
+  $('taskSend').addEventListener('click', sendTaskText);
+  $('taskInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendTaskText(); } });
+  $('taskDice').addEventListener('click', () => {
+    const ideas = ['a cat on a skateboard', 'a pirate eating spaghetti', 'a snowman at the beach', 'a dog in a tuxedo', 'a dragon at the dentist', 'grandma doing karate', 'a ghost on a rollercoaster', 'a shark in a bath', 'an alien buying chips', 'a penguin on holiday', 'a robot walking a dog', 'a cow jumping over the moon', 'a wizard stuck in traffic', 'a bear eating a picnic', 'a giraffe in a lift', 'a tortoise winning a race', 'a sheep at a disco', 'a king on a bouncy castle', 'a burger with sunglasses', 'a monkey playing drums'];
+    $('taskInput').value = ideas[Math.floor(Math.random() * ideas.length)];
+    send({ t: 'mText', text: $('taskInput').value, done: false });
+    const d = $('taskDice'); d.classList.remove('roll'); void d.offsetWidth; d.classList.add('roll');
+  });
+  // Local drawing (Telephone / Fake Out): nothing streams live, the drawing is sent as drafts and on Done.
+  let drawDraftTimer = null;
+  function saveDrawingSoon() {
+    clearTimeout(drawDraftTimer);
+    drawDraftTimer = setTimeout(() => { if (localDraw()) send({ t: 'mOps', ops: pad.ops.filter((o) => !(o.k === 's' && pad.live[o.id])), done: false }); }, 1200);
+  }
+  $('doneDrawBtn').addEventListener('click', () => {
+    if (!localDraw()) return;
+    if (!pad.ops.length && !confirm('Send a blank drawing?')) return;
+    endActiveStroke();
+    send({ t: 'mOps', ops: pad.ops, done: true });
+    buzz(30);
+  });
+
+  function renderVote(s) {
+    const f = s.fake;
+    if (!f || f.isArtist || !f.options) return renderModeWait(s);
+    show('scrVote');
+    const key = taskKey + JSON.stringify(f.options) + f.myVote;
+    if ($('voteList').dataset.k === key) return;
+    $('voteList').dataset.k = key;
+    $('voteList').innerHTML = f.options.map((t, i) =>
+      '<button class="vote-opt' + (f.myVote === i ? ' sel' : '') + '" data-i="' + i + '"' + (i === f.mine || f.myVote != null ? ' disabled' : '') + '><span class="n">' + (i + 1) + '</span><span>' + esc(t) + (i === f.mine ? ' <small>(yours)</small>' : '') + '</span></button>').join('') +
+      (f.myVote != null ? '<p class="soft">✓ Vote in! Waiting for the others…</p>' : '');
+  }
+  $('voteList').addEventListener('click', (e) => {
+    const b = e.target.closest('.vote-opt');
+    if (!b || b.disabled) return;
+    send({ t: 'mVote', i: +b.dataset.i });
+    buzz(30);
+  });
+
+  // Watching screens: Telephone reveal, Fake Out results, and anyone sitting a step out.
+  function renderModeWait(s) {
+    show('scrWait');
+    ['guessArea', 'gotIt', 'revealBox', 'countBig', 'bigWord', 'waitTimer'].forEach((id) => $(id).classList.add('hidden'));
+    $('waitRound').classList.add('hidden');
+    $('waitAvatar').classList.remove('hidden', 'spin');
+    $('waitTitle').classList.remove('hidden'); $('waitText').classList.remove('hidden');
+    let title = '', text = '', who = s.you;
+    const f = s.fake;
+    if (s.phase === 'tReveal') {
+      title = s.telDone ? 'That\'s every chain!' : 'The big reveal!';
+      text = s.telDone ? (s.isHost ? 'Play again or head back to the lobby.' : 'Waiting for the host…') : 'Watch the TV! Send ❤️ to drawings you love.' + (s.isHost ? ' Tap Next to skip ahead.' : '');
+    } else if (s.phase === 'fResult' && f && f.result) {
+      if (f.result.real) { title = 'The real title: "' + f.result.text + '"'; text = f.isArtist ? 'That was your drawing!' : 'Did you find it?'; }
+      else { title = '"' + f.result.text + '" was fake!'; text = f.result.fooledMe ? 'You fell for ' + (f.result.by || 'someone') + '\'s lie! 😂' : 'A fake by ' + (f.result.by || 'someone') + '.'; }
+    } else if (f && f.isArtist && (s.phase === 'fLie' || s.phase === 'fVote')) {
+      title = 'This is your drawing!'; text = s.phase === 'fLie' ? 'The others are writing fake titles for it. Shh!' : 'Watch them vote…';
+    } else {
+      title = 'Sit tight'; text = 'You\'re watching this step. Look at the TV!';
+    }
+    $('waitAvatar').innerHTML = av(who, 120);
+    $('waitTitle').textContent = title;
+    $('waitText').textContent = text;
+    const canReact = s.phase === 'tReveal' || s.phase === 'fResult' || (f && !f.isArtist && s.phase === 'fVote');
+    $('reactBar').classList.toggle('hidden', !canReact);
+    const heart = $('reactBar').querySelector('[data-i="0"]');
+    if (heart) heart.classList.toggle('loved', !!s.loved);
+    $('galleryCtl').classList.add('hidden');
+    let extra = $('modeHost');
+    if (!extra) {
+      extra = document.createElement('div'); extra.id = 'modeHost'; extra.className = 'mode-host';
+      $('waitScroll').appendChild(extra);
+      extra.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) send({ t: b.dataset.a }); });
+    }
+    extra.innerHTML = s.isHost && s.phase === 'tReveal' ? (s.telDone ? '<button class="big-btn" data-a="playAgain">Play again</button><button class="small-btn" data-a="toLobby">Back to lobby</button>' : '<button class="big-btn alt" data-a="mNext">⏭ Next</button>') : '';
+  }
+
   /* Timers */
   function renderTimers() {
     if (!state) return;
     const secs = Math.ceil(remaining() / 1000);
     const low = secs <= 10 && state.phase === 'drawing';
-    [$('drawTimer'), $('waitTimer'), $('pickTimer')].forEach((el) => { el.textContent = secs; el.classList.toggle('low', low || (state.phase === 'pick' && secs <= 3)); });
+    [$('drawTimer'), $('waitTimer'), $('pickTimer'), $('taskTimer'), $('voteTimer')].forEach((el) => { el.textContent = secs; el.classList.toggle('low', low || (state.phase === 'pick' && secs <= 3)); });
   }
   setInterval(renderTimers, 250);
 
@@ -756,6 +914,8 @@
   $('skipBtn').addEventListener('click', () => { if (confirm('Skip your turn?')) send({ t: 'skipTurn' }); });
   $('editBtn').addEventListener('click', startEdit);
   $('settingsBtn').addEventListener('click', openSettings);
+  $('hofBtn').addEventListener('click', () => send({ t: state && state.hofOpen ? 'closeHof' : 'showHof' }));
+  $('boardBtn').addEventListener('click', () => send({ t: state && state.boardOpen ? 'closeBoard' : 'showBoard' }));
   $('updateBtn').addEventListener('click', () => {
     if (confirm('Update the TV app now? It closes and restarts, so everyone will need to rejoin.')) send({ t: 'updateApp' });
   });
@@ -816,6 +976,7 @@
         if (['intro', 'pick', 'countdown', 'drawing'].indexOf(s.phase) >= 0 && !s.isDrawer) h += '<button class="sheet-btn" data-a="skipDrawer">Skip ' + esc(s.drawer ? s.drawer.name : 'drawer') + '\'s turn</button>';
       }
       if (s.phase === 'writing') h += '<button class="sheet-btn" data-a="startRounds">Start without waiting</button>';
+      if (s.phase === 'tReveal' && !s.telDone) h += '<button class="sheet-btn" data-a="mNext">⏭ Next</button>';
       if (s.phase === 'final' && s.galleryCount) h += '<button class="sheet-btn" data-a="' + (s.galleryOpen ? 'closeGallery' : 'showGallery') + '">' + (s.galleryOpen ? '🏆 Back to the scores' : '🖼️ Show the gallery') + '</button>';
       if (s.phase !== 'lobby') h += '<button class="sheet-btn" data-a="toLobby">End game and go back to lobby</button>';
       if (s.update && (s.phase === 'lobby' || s.phase === 'final')) {
@@ -863,10 +1024,16 @@
     const st = state.settings;
     $('sheetCard').innerHTML =
       '<h2 class="sheet-h">Game settings</h2>' +
-      '<div class="sheet-title">Rounds</div>' + seg('rounds', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']], st.rounds) +
-      '<div class="sheet-title">Drawing time</div>' + seg('timing', [['classic', 'Classic<small>75 / 60 / 45s</small>'], ['relaxed', 'Relaxed<small>90s</small>'], ['quick', 'Quick<small>45s</small>']], st.timing) +
-      '<div class="sheet-title">Words</div>' + seg('wordMode', [['ours', 'Our words'], ['mix', 'Ours + built-in'], ['bank', 'Built-in only']], st.wordMode) +
-      (st.wordMode !== 'bank' ? '<div class="sheet-title">Words each player writes</div>' + seg('wordsEach', [[2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], st.wordsEach) : '') +
+      '<div class="sheet-title">Game mode</div>' + seg('mode', [['classic', 'Classic<small>draw & guess</small>'], ['telephone', 'Telephone<small>pass it on</small>'], ['fakeout', 'Fake Out<small>spot the real title</small>']], st.mode) +
+      '<p class="sheet-note">' + ({ classic: 'Take turns drawing while everyone types guesses.', telephone: 'Everyone writes a phrase. It\'s passed round: drawn, guessed, drawn again… then the chains are revealed. Best with 4+.', fakeout: 'Everyone draws a weird secret prompt. The others write fake titles, then vote for the real one. Fool people for points! 3+ players.' }[st.mode]) + '</p>' +
+      (st.mode === 'classic' ?
+        '<div class="sheet-title">Rounds</div>' + seg('rounds', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']], st.rounds) +
+        toggle('speedRound', '⚡ Speed round finale: 25s, no hints, ×3', st.speedRound) +
+        '<div class="sheet-title">Drawing time</div>' + seg('timing', [['classic', 'Classic<small>75 / 60 / 45s</small>'], ['relaxed', 'Relaxed<small>90s</small>'], ['quick', 'Quick<small>45s</small>']], st.timing) +
+        '<div class="sheet-title">Words</div>' + seg('wordMode', [['ours', 'Our words'], ['mix', 'Ours + built-in'], ['bank', 'Built-in only']], st.wordMode) +
+        (st.wordMode !== 'bank' ? '<div class="sheet-title">Words each player writes</div>' + seg('wordsEach', [[2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], st.wordsEach) : '') : '') +
+      (st.mode !== 'fakeout' && !st.adult ? '<div class="sheet-title">Built-in word themes <small>(none ticked = everything)</small></div><div class="cats">' +
+        Object.keys(CAT_NAMES).map((k) => '<button class="cat' + (st.categories.indexOf(k) >= 0 ? ' sel' : '') + '" data-cat="' + k + '">' + CAT_NAMES[k] + '</button>').join('') + '</div>' : '') +
       '<div class="sheet-title">TV music</div>' + seg('music', LEVELS.map((l, i) => [i, l]), state.music) +
       '<div class="sheet-title">Music style</div>' + seg('musicStyle', [['party', 'Party'], ['chill', 'Chill'], ['arcade', 'Arcade'], ['funky', 'Funky'], ['shuffle', '🔀']], state.musicStyle) +
       '<div class="sheet-title">TV sound effects</div>' + seg('sfx', LEVELS.map((l, i) => [i, l]), state.sfx) +
@@ -876,6 +1043,7 @@
       toggle('authorBonus', '📝 Bonus for the word\'s writer', st.authorBonus) +
       toggle('filter', '🧼 Family-friendly filter', st.filter) +
       toggle('adult', '🔞 Adult mode: rude words, no filter', st.adult) +
+      toggle('announcer', '🗣️ Announcer voice on the TV', st.announcer) +
       '<p class="sheet-note">Points go ×2 in round 2 and ×3 from round 3 onwards. With 3 or more players, someone else draws your words. With 2, you each draw your own. Adult mode swaps the built-in words and 🎲 ideas for rude ones.</p>' +
       '<button class="sheet-btn close" data-a="close">Done</button>';
     $('sheet').classList.remove('hidden');
@@ -887,6 +1055,7 @@
     if (e.target.closest('a.md-save')) return;
     const b = e.target.closest('button');
     if (!b) return;
+    if (sheetMode === 'settings' && b.dataset.cat) { send({ t: 'settings', s: { toggleCategory: b.dataset.cat } }); buzz(10); return; }
     if (sheetMode === 'settings' && b.closest('[data-k]')) {
       const k = b.closest('[data-k]').dataset.k;
       let v = b.dataset.v;
@@ -965,11 +1134,17 @@
     if (b.dataset.tool === 'shape' && tool === 'shape') shape = SHAPES[(SHAPES.indexOf(shape) + 1) % SHAPES.length];
     tool = b.dataset.tool; renderTools();
   }));
-  $('undoBtn').addEventListener('click', () => { if (canDraw()) { pad.undo(); send({ t: 'u' }); } });
-  $('clearBtn').addEventListener('click', () => { if (canDraw() && pad.ops.length && confirm('Clear your whole drawing?')) { pad.clear(); send({ t: 'c' }); } });
+  $('undoBtn').addEventListener('click', () => { if (canDraw()) { pad.undo(); sendStroke({ t: 'u' }); } });
+  $('clearBtn').addEventListener('click', () => { if (canDraw() && pad.ops.length && confirm('Clear your whole drawing?')) { pad.clear(); sendStroke({ t: 'c' }); } });
   renderTools();
 
-  function canDraw() { return !!state && bound && state.phase === 'drawing' && state.isDrawer && !state.paused; }
+  function canDraw() {
+    if (!state || !bound || state.paused) return false;
+    if (localDraw()) return !state.submitted;
+    return state.phase === 'drawing' && state.isDrawer;
+  }
+  // In Classic every stroke streams to the TV; in Telephone/Fake Out drawings stay on the phone until sent.
+  function sendStroke(obj) { if (localDraw()) saveDrawingSoon(); else send(obj); }
 
   function sizePad() {
     if (current !== 'scrDraw') return;
@@ -999,12 +1174,12 @@
     e.preventDefault();
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     const [x, y] = toLogical(e);
-    if (tool === 'fill') { pad.fill(x, y, ink); send({ t: 'f', x, y, c: ink }); return; }
+    if (tool === 'fill') { pad.fill(x, y, ink); sendStroke({ t: 'f', x, y, c: ink }); return; }
     if (tool === 'shape') { active = { pointer: e.pointerId, shape: true, x0: x, y0: y, x1: x, y1: y }; drawPreview(); return; }
     const id = ++seq;
     const c = tool === 'eraser' ? DN.ERASER : ink;
     pad.startStroke(String(id), c, size, [x, y]);
-    send({ t: 's', id, c, w: size, p: [x, y] });
+    sendStroke({ t: 's', id, c, w: size, p: [x, y] });
     active = { pointer: e.pointerId, id, lx: x, ly: y };
     pending = [];
   });
@@ -1022,7 +1197,7 @@
       pending.push(x, y);
     }
   });
-  function flush() { if (active && pending.length) { send({ t: 'p', id: active.id, p: pending }); pending = []; } }
+  function flush() { if (active && pending.length) { if (!localDraw()) send({ t: 'p', id: active.id, p: pending }); pending = []; } }
   setInterval(flush, 30);
   // Shape points in drawing units; straight edges get extra points so corners stay sharp when smoothed.
   function shapePoints(a) {
@@ -1060,8 +1235,7 @@
     const id = ++seq;
     pad.startStroke(String(id), ink, size, pts);
     pad.endStroke(String(id));
-    send({ t: 's', id, c: ink, w: size, p: pts });
-    send({ t: 'e', id });
+    if (localDraw()) saveDrawingSoon(); else { send({ t: 's', id, c: ink, w: size, p: pts }); send({ t: 'e', id }); }
   }
 
   function endActiveStroke() {
@@ -1069,7 +1243,7 @@
     if (active.shape) { finishShape(); return; }
     flush();
     pad.endStroke(String(active.id));
-    send({ t: 'e', id: active.id });
+    sendStroke({ t: 'e', id: active.id });
     active = null;
   }
   canvas.addEventListener('pointerup', (e) => { if (active && e.pointerId === active.pointer) endActiveStroke(); });

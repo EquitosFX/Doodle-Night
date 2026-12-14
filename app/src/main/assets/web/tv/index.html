@@ -33,8 +33,9 @@
 
   <!-- Writing secret words -->
   <section id="writing" class="screen hidden">
+    <div id="writeTimer" class="write-timer hidden">60</div>
     <div class="write-head">
-      <h1>Write your secret words!</h1>
+      <h1 id="writeTitle">Write your secret words!</h1>
       <p id="writeSub">Type words on your phone for the others to draw. Don't let anyone see!</p>
     </div>
     <div id="writeSlots" class="slots write-slots"></div>
@@ -63,6 +64,18 @@
         </div>
       </div>
       <div class="gal-hint">◀ ▶ on the remote, or the host's phone, to flick through</div>
+    </div>
+  </section>
+
+  <!-- Show: one big drawing and a side panel (Telephone reveal, Fake Out) -->
+  <section id="show" class="screen hidden">
+    <div id="showHead" class="show-head"></div>
+    <div class="show-body">
+      <div class="show-main">
+        <div id="showFrame" class="gal-frame show-frame"><canvas id="showCanvas"></canvas></div>
+        <div id="showText" class="show-text hidden"></div>
+      </div>
+      <div id="showSide" class="show-side"></div>
     </div>
   </section>
 
@@ -142,6 +155,31 @@
   <div id="pausedOverlay" class="paused hidden"><div>Paused</div><small>The host can resume from their phone</small></div>
 
   <div id="toasts" class="toasts"></div>
+
+  <!-- Hall of Fame -->
+  <div id="hof" class="gallery hof hidden">
+    <div class="gal-head"><span class="gal-title">🏆 Hall of Fame</span><span id="hofCount" class="gal-count"></span></div>
+    <div id="hofCard" class="gal-card">
+      <div class="gal-frame gold"><canvas id="hofCanvas"></canvas></div>
+      <div class="gal-info">
+        <div class="gal-label">Masterpiece:</div>
+        <div id="hofWord" class="gal-word"></div>
+        <div id="hofArtist" class="gal-artist"></div>
+        <div id="hofMeta" class="gal-meta"></div>
+      </div>
+    </div>
+    <div class="gal-hint">◀ ▶ to browse · Back to close</div>
+  </div>
+
+  <!-- Leaderboard -->
+  <div id="board" class="board hidden">
+    <div class="board-card">
+      <div class="board-title">📊 Doodle Night Legends</div>
+      <div class="br head"><span class="pos">#</span><span class="nm">Player</span><span>Wins</span><span>Games</span><span>Best</span><span>Guesses</span><span>Hearts</span></div>
+      <div id="boardRows"></div>
+      <div class="gal-hint">Back to close</div>
+    </div>
+  </div>
 
   <div id="tvMenu" class="tvmenu hidden">
     <div class="tvmenu-card">

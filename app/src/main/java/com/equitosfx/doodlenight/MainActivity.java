@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -20,6 +21,7 @@ import android.webkit.WebViewClient;
 import android.widget.TextView;
 
 import java.io.IOException;
+import java.util.Locale;
 import java.io.InputStream;
 
 /**
@@ -34,6 +36,8 @@ public class MainActivity extends Activity {
     private GameServer server;
     private WebView web;
     private UpdateManager updates;
+    private TextToSpeech tts;
+    private boolean ttsReady;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -83,6 +87,16 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 pushUpdateState(updates.json());
                 updates.checkOnOpening();
+            }
+        });
+        // The announcer: the TV's own text-to-speech, in a British voice where available.
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS && tts != null) {
+                int r = tts.setLanguage(Locale.UK);
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts.setLanguage(Locale.getDefault());
+                tts.setSpeechRate(1.05f);
+                tts.setPitch(1.08f);
+                ttsReady = true;
             }
         });
         updates = new UpdateManager(this);
@@ -168,6 +182,7 @@ public class MainActivity extends Activity {
         // Stop the music and sound effects when the app goes into the background.
         if (web != null) {
             web.evaluateJavascript("window.FX && FX.setAppHidden(true)", null);
+            if (tts != null) tts.stop();
             web.onPause();
         }
         super.onPause();
@@ -180,6 +195,10 @@ public class MainActivity extends Activity {
             web = null;
         }
         if (server != null) server.stop();
+        if (tts != null) {
+            tts.shutdown();
+            tts = null;
+        }
         super.onDestroy();
     }
 
@@ -188,6 +207,18 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void exit() {
             runOnUiThread(MainActivity.this::finish);
+        }
+
+        @JavascriptInterface
+        public boolean speak(String text) {
+            if (!ttsReady || tts == null || text == null) return false;
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "dn");
+            return true;
+        }
+
+        @JavascriptInterface
+        public void stopSpeaking() {
+            if (tts != null) tts.stop();
         }
 
         @JavascriptInterface

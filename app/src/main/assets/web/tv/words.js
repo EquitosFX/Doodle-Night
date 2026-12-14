@@ -88,6 +88,75 @@
       dirty talk, role play, safe sex, glory hole, golden shower, rusty trombone, dutch oven, smelly fart in a lift`)
   };
 
+  // Themed categories the host can pick from (the general bank is "Everything").
+  const cat = (name, e, m, h) => ({ name, easy: list(e), medium: list(m), hard: list(h) });
+  const CATEGORIES = {
+    animals: cat('Animals',
+      `cat, dog, fish, cow, pig, duck, frog, snake, spider, bee, owl, lion, shark, whale, crab, snail, horse, sheep, rabbit, mouse`,
+      `octopus, jellyfish, flamingo, peacock, kangaroo, koala, panda, sloth, hedgehog, squirrel, badger, crocodile, hippo, zebra, camel, gorilla, polar bear, penguin, parrot, seahorse`,
+      `chameleon, platypus, narwhal, hibernation, migration, pack of wolves, sheepdog trials, bird watching, guinea pig, stick insect, hammerhead shark, bulldog, dachshund, peacock showing off, cat stuck up a tree`),
+    food: cat('Food & drink',
+      `apple, banana, pizza, cake, egg, cheese, bread, carrot, grapes, lemon, burger, hot dog, chips, cookie, ice cream, sandwich, toast, sausage, cherry, strawberry`,
+      `spaghetti, pancake, fish and chips, roast dinner, cup of tea, birthday cake, smoothie, milkshake, sushi, taco, barbecue, kebab, popcorn, cereal, jelly, crisps, doughnut, curry, trifle, scone`,
+      `full English, afternoon tea, Sunday roast, cheese board, food fight, chocolate fountain, beans on toast, toad in the hole, bangers and mash, spotted dick, gingerbread house, pick and mix, sausage roll, Yorkshire pudding, Victoria sponge`),
+    home: cat('Around the house',
+      `chair, table, bed, door, window, key, clock, lamp, cup, spoon, fork, sofa, fridge, oven, kettle, toaster, bath, toilet, mirror, plant`,
+      `washing machine, hairdryer, alarm clock, remote control, vacuum, staircase, attic, garage, doorbell, letterbox, chimney, bunk bed, ironing board, laundry basket, dishwasher, bin, radiator, curtains, rug, bookshelf`,
+      `spring cleaning, flat pack furniture, leaky tap, power cut, moving house, house party, dirty dishes, odd socks, lost remote, Monday morning alarm, dust bunny, overflowing bin, creaky floorboard, lightbulb moment, burnt toast`),
+    fantasy: cat('Fairy tales & fantasy',
+      `dragon, unicorn, mermaid, wizard, witch, ghost, castle, crown, king, queen, fairy, giant, troll, wand, pirate, robot, alien, monster, knight, princess`,
+      `magic carpet, genie, crystal ball, haunted house, treasure chest, spell book, flying broomstick, cauldron, magic mirror, glass slipper, beanstalk, gingerbread man, sea serpent, werewolf, vampire, zombie, phoenix, centaur, goblin, elf`,
+      `three little pigs, sleeping beauty, frog prince, knight in shining armour, damsel in distress, fairy godmother, big bad wolf, pied piper, little red riding hood, the boy who cried wolf, goose that lays golden eggs, enchanted forest, dragon's lair, pot of gold, Loch Ness monster`),
+    sport: cat('Sport & hobbies',
+      `football, tennis, golf, bowling, fishing, swimming, cycling, skiing, darts, snooker, karate, yoga, chess, kite, skateboard, surfing, boxing, running, rugby, cricket`,
+      `goalkeeper, referee, trophy, marathon, trampoline, rock climbing, scuba diving, bungee jumping, skydiving, horse riding, ice skating, gardening, knitting, painting, photography, jigsaw, video game, karaoke, camping, archery`,
+      `penalty shootout, offside, hat trick, photo finish, slam dunk, hole in one, relay race, tug of war, egg and spoon race, sack race, Olympic torch, synchronised swimming, extreme ironing, Wimbledon, Grand National`),
+    jobs: cat('Jobs & people',
+      `doctor, nurse, chef, farmer, builder, teacher, police officer, firefighter, pilot, dentist, baker, clown, artist, singer, postman, astronaut, cowboy, ninja, pirate, judge`,
+      `magician, scientist, lifeguard, plumber, hairdresser, vet, librarian, mechanic, lollipop lady, bus driver, DJ, detective, superhero, waiter, cameraman, referee, zookeeper, gardener, tour guide, newsreader`,
+      `archaeologist, personal trainer, influencer, stunt double, delivery driver, wedding planner, mad scientist, ventriloquist, fortune teller, bodyguard, bomb disposal, air traffic control, sumo wrestler, street performer, traffic warden`),
+    places: cat('Places & travel',
+      `beach, island, mountain, river, bridge, castle, house, school, shop, farm, zoo, park, forest, desert, cave, volcano, lighthouse, airport, station, hospital`,
+      `pyramid, Eiffel Tower, waterfall, playground, theme park, cinema, library, museum, supermarket, petrol station, campsite, harbour, igloo, jungle, motorway, roundabout, castle ruins, cruise ship, hot air balloon, ski lift`,
+      `Big Ben, Stonehenge, Leaning Tower of Pisa, Great Wall of China, Statue of Liberty, Northern Lights, holiday traffic jam, lost luggage, passport control, jet lag, airport security, all inclusive, sunburnt tourist, seaside pier, Blackpool illuminations`),
+    christmas: cat('Christmas',
+      `snowman, present, candle, star, bell, tree, stocking, reindeer, elf, sleigh, snowflake, candy cane, angel, mince pie, cracker, holly, robin, sledge, chimney, turkey`,
+      `Father Christmas, Christmas jumper, mistletoe, advent calendar, nativity play, snowball fight, gingerbread man, wrapping paper, Christmas lights, carol singers, pantomime, Christmas pudding, wreath, tinsel, North Pole, sprouts, Boxing Day, ice skating, hot chocolate, fairy lights`,
+      `twelve days of Christmas, Christmas number one, Secret Santa, Christmas dinner disaster, Queen's speech, kissing under the mistletoe, Santa stuck in the chimney, Christmas Eve, Rudolph's red nose, last minute shopping, Christmas film marathon, New Year's Eve, ugly Christmas jumper, office Christmas party, Elf on the Shelf`),
+    british: cat('Very British',
+      `tea, queue, umbrella, rain, crown, scone, pub, bus, chips, toast, kettle, sheep, castle, beans, cricket, crumpet, pint, wellies, biscuit, flag`,
+      `double decker bus, red telephone box, black cab, fish and chips, cup of tea, afternoon tea, Sunday roast, pub quiz, car boot sale, village fete, seaside, deckchair, ice cream van, morris dancers, bonfire night, Pancake Day, cheese rolling, beefeater, corgi, bulldog`,
+      `stiff upper lip, apologising to a door, talking about the weather, queue jumping, Brexit, the tube, mind the gap, Big Ben, Buckingham Palace, changing of the guard, Glastonbury mud, rain on a bank holiday, seagull stealing chips, builder's tea, motorway services`),
+    actions: cat('Actions',
+      `run, jump, swim, dance, sleep, cry, laugh, sneeze, yawn, kick, throw, climb, sing, read, cook, wave, clap, fly, fall, hug`,
+      `juggle, snore, hiccup, whistle, tiptoe, sunbathe, skip, high five, moonwalk, cartwheel, somersault, crawl, wink, shiver, sweep, knit, tickle, faint, sulk, blow bubbles`,
+      `sleepwalking, brain freeze, air guitar, the robot dance, facepalm, eye roll, photobomb, selfie, thumb war, rock paper scissors, stage dive, crowd surfing, conga line, limbo, musical statues`)
+  };
+
+  // Fake Out prompts: odd things to draw, which the others then invent fake titles for.
+  const PROMPTS = list(`a cat doing its taxes, a sad pizza, the world's worst superhero, a dog driving a bus, grandma's secret weapon,
+    a snowman on holiday, an alien at the dentist, a shark at a birthday party, a haunted toaster, a vampire at the beach,
+    the last biscuit, a cowboy riding a snail, a nervous ghost, a banana in disguise, an angry cloud, a penguin in a hot tub,
+    a robot falling in love, a wizard's lost sock, the king of the pigeons, a mermaid on a bike, a tired sun, a pirate's shopping list,
+    a dinosaur learning to dance, the world's tallest sandwich, a sheep in sunglasses, a scary teddy bear, a fish out of water,
+    a giraffe in a tiny car, a broken time machine, a dragon's birthday cake, a frog prince on a date, a very proud potato,
+    a lazy superhero, a cow on the moon, the world's smallest castle, a monster under the bed scared of the dark, a tea party for ants,
+    a chicken crossing the road, a burger with legs, a confused compass, the loneliest lighthouse, a ninja granny, a cactus giving a hug,
+    a spider knitting a jumper, a ghost hailing a taxi, a crab at a disco, a squirrel bank robbery, a bossy toddler, a dog's dream,
+    an octopus juggling, a melting snowman's last words, a sneaky cat burglar, the moon on a diet, a hamster gym, a gorilla at a wedding,
+    a rainy picnic, a balloon escaping, a sleepy volcano, an owl at a rave, a bored astronaut, a hedgehog's haircut, a worried egg,
+    the tooth fairy's day off, a sandcastle invasion, a tortoise winning a race, a magic carpet traffic jam, a carrot's revenge,
+    a famous worm, a duck in a business meeting, the world's worst hotel, a horse with a moustache, a jellyfish in a bowler hat,
+    the queue for heaven, a sausage dog's sausage, a crocodile dentist, a party for socks, a sad clown's day off, a happy toilet`);
+  const ADULT_PROMPTS = list(`a drunk penguin, the worst first date, a hangover monster, a stripper at a funeral, an awkward walk of shame,
+    a naked butler, a sexy vegetable, a tipsy granny, a stag do gone wrong, a hen party on a bus, a boob on a holiday, a nudist beach volleyball,
+    a booty call at 3am, the world's sexiest potato, a willy-shaped cloud, a randy goat, a snogging couple at a bus stop, beer goggles,
+    a thong on a washing line, an embarrassing tattoo, a drunk text to your ex, a vampire's love bite, a lap dance for a robot,
+    a bum stuck in a cat flap, a hot tub full of strangers, Cupid with a hangover, a kebab at 3am, an office party disaster,
+    a wardrobe malfunction, a cougar on the prowl, fifty shades of beige, a sex toy in airport security, a horny unicorn,
+    a skinny dip caught by the police, a mankini on a hairy man, a builder's bum, a drunk karaoke legend, a cheeky bum pinch,
+    a fart in a lift, the morning after, a pub crawl zombie, a hickey at a job interview`);
+
   // A short list of words not allowed when the swear filter is on (matched as whole words).
   const BLOCKED = list(`fuck, fucking, fucker, shit, shite, bitch, bastard, cunt, wanker, twat, dick, cock, prick,
     piss, pissed, arse, arsehole, asshole, bollocks, bellend, slag, slut, whore, tits, knob, nob, nonce, minge, fanny`);
@@ -143,5 +212,5 @@
     return words.some((w) => BLOCKED.indexOf(w) >= 0);
   }
 
-  global.WORDBANK = { WORDS, ADULT, normalise, isMatch, isClose, isRude };
+  global.WORDBANK = { WORDS, ADULT, CATEGORIES, PROMPTS, ADULT_PROMPTS, normalise, isMatch, isClose, isRude };
 })(window);

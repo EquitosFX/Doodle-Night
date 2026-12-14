@@ -80,3 +80,13 @@ Open `http://localhost:8080/tv/` as the TV, and open `http://<computer-ip>:8080/
 3. **Podium, awards, gallery, music, remote menu and polish** (this build)
 
 Signing uses the fixed key in `app/debug.keystore` (password `android`), so updates install over the top. That's fine for personal sideloading but not for publishing to a store.
+
+## Game modes and extras (build 10)
+
+- **Classic** – draw and guess, as before. Optional **Speed round** at the end: 25 seconds, triple points, no hints.
+- **Telephone** – everyone writes a phrase, then it's passed round: drawn, guessed, drawn again. The chains are revealed one by one on the TV at the end. Best with 4 or more players.
+- **Fake Out** – everyone draws a secret prompt, then the others write fake titles for each drawing and vote for the real one. You score for fooling people and for spotting the real title.
+- **Word themes** – tick one or more of 10 themes (Animals, Food & drink, Christmas, Very British…). Tick none to use every word.
+- **Hall of Fame** – the best drawing of each game is saved on the TV. The host can open it from their phone.
+- **Leaderboard and player stats** – wins, games, best score, correct guesses and hearts are remembered on the TV for each player.
+- **Announcer** – the Shield's text-to-speech reads out turns, the answer, round banners and the winner. You can turn it off in settings.

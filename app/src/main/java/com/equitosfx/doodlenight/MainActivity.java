@@ -155,14 +155,21 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (web != null) web.onResume();
+        if (web != null) {
+            web.onResume();
+            web.evaluateJavascript("window.FX && FX.setAppHidden(false)", null);
+        }
         // Back from the "install unknown apps" screen with permission granted: carry on with the update.
         if (updates != null && updates.waitingForPermission() && updates.canInstall()) startInstall();
     }
 
     @Override
     protected void onPause() {
-        if (web != null) web.onPause();
+        // Stop the music and sound effects when the app goes into the background.
+        if (web != null) {
+            web.evaluateJavascript("window.FX && FX.setAppHidden(true)", null);
+            web.onPause();
+        }
         super.onPause();
     }
 

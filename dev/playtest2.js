@@ -27,6 +27,8 @@ const shot = async (page, name) => page.screenshot({ path: OUT + '/' + name + '.
     p.on('dialog', (d) => d.accept());
     await p.goto(BASE + '/');
     await p.waitForSelector('#scrJoin:not(.hidden)');
+    await sleep(2000); // people take a moment to type: the join screen must stay usable
+    if (!(await p.$eval('#reconnect', (e) => e.classList.contains('hidden')))) errors.push(name + ': reconnect box covering the join screen');
     await p.fill('#nameInput', name);
     await p.click('#colourPick .swatch[data-i="' + colour + '"]');
     await p.click('#facePick .face[data-i="' + face + '"]');

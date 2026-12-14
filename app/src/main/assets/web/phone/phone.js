@@ -32,6 +32,7 @@
 
   /* ---------------- Connection ---------------- */
   let ws = null, lastRx = 0, retryMs = 400, bound = false, everBound = false, retryTimer = null;
+  let linked = false; // the TV has answered on this connection, whether or not we've joined yet
   let state = null, stateAt = 0, gone = null;
   let tvSeen = false;
 
@@ -54,7 +55,7 @@
 
   function lost() {
     if (ws) { ws.onclose = ws.onmessage = ws.onopen = null; try { ws.close(); } catch (e) { /* ignore */ } }
-    ws = null; bound = false;
+    ws = null; bound = false; linked = false;
     endActiveStroke();
     updateConnUi();
     retryTimer = setTimeout(connect, retryMs);
@@ -78,9 +79,9 @@
   let connUiTimer = null;
   function updateConnUi() {
     clearTimeout(connUiTimer);
-    if (bound || gone) { $('reconnect').classList.add('hidden'); return; }
+    if (linked || gone) { $('reconnect').classList.add('hidden'); return; }
     connUiTimer = setTimeout(() => {
-      if (bound || gone) return;
+      if (linked || gone) return;
       if (everBound || !$('scrJoin').classList.contains('hidden')) {
         $('reconnect').classList.remove('hidden');
         $('reconnectText').textContent = tvSeen || ws ? 'Reconnecting to the TV…' : 'Lost the TV. Is Doodle Night still open?';
@@ -95,6 +96,7 @@
     switch (m.t) {
       case 'who': tvSeen = true; send({ t: 'hello', token }); break;
       case 'welcome':
+        linked = true;
         if (m.you) { bound = true; everBound = true; gone = null; }
         else { bound = false; if (!gone) showJoin(); }
         updateConnUi();

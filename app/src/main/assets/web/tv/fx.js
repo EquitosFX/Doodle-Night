@@ -7,6 +7,15 @@
   let ctx = null, master = null, sfxBus = null, musicBus = null;
   const SFX_LEVELS = [0, 0.35, 0.7, 1], MUSIC_LEVELS = [0, 0.14, 0.28, 0.45];
   let sfxLevel = 2, musicLevel = 1;
+  let appHidden = false;
+  // Silence everything while the app is in the background (Home button, another app on top).
+  function setAppHidden(hidden) {
+    appHidden = !!hidden;
+    if (!ctx) return;
+    if (appHidden) ctx.suspend().catch(() => {});
+    else { nextTime = Math.max(nextTime, ctx.currentTime + 0.05); ctx.resume().catch(() => {}); }
+  }
+  document.addEventListener('visibilitychange', () => setAppHidden(document.visibilityState === 'hidden'));
 
   function ac() {
     if (!ctx) {
@@ -20,7 +29,7 @@
       sfxBus = ctx.createGain(); sfxBus.gain.value = SFX_LEVELS[sfxLevel]; sfxBus.connect(master);
       musicBus = ctx.createGain(); musicBus.gain.value = MUSIC_LEVELS[musicLevel]; musicBus.connect(master);
     }
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (ctx.state === 'suspended' && !appHidden) ctx.resume().catch(() => {});
     return ctx;
   }
 
@@ -142,7 +151,7 @@
     if (tr.lead) { const n = tr.lead[s % tr.lead.length]; if (n) tone(midi(n), sixteenth * 1.8, { at: t, type: 'triangle', vol: 0.12, music: true }); }
   }
   function sequencer() {
-    if (!ctx || !track) return;
+    if (!ctx || !track || appHidden) return;
     while (nextTime < ctx.currentTime + 0.15) {
       scheduleStep(track, seqStep, nextTime);
       nextTime += 60 / track.bpm / 4;
@@ -258,5 +267,5 @@
     while (layer.children.length > 40) layer.removeChild(layer.firstChild);
   }
 
-  global.FX = { play, setVolumes, setMusic, setDuck, confetti, curtain, floatReaction };
+  global.FX = { setAppHidden, play, setVolumes, setMusic, setDuck, confetti, curtain, floatReaction };
 })(window);

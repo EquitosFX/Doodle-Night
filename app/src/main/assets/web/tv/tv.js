@@ -32,7 +32,7 @@
   const settings = {
     music: 1, sfx: 2, musicStyle: 'party', rounds: 3, timing: 'classic', wordsEach: 4, wordMode: 'ours',
     hints: true, showWrong: true, authorBonus: true, filter: true, adult: false,
-    mode: 'classic', speedRound: false, categories: [], announcer: true
+    mode: 'classic', speedRound: false, categories: [], announcer: true, voice: 'host'
   };
   // Settings are remembered on the TV between games and app restarts.
   try {
@@ -43,6 +43,7 @@
   FX.setVolumes(settings.music, settings.sfx);
   FX.setMusicStyle(settings.musicStyle);
   FX.setAnnouncer(settings.announcer);
+  FX.setVoice(settings.voice);
   const MODES = { classic: 'Classic', telephone: 'Telephone', fakeout: 'Fake Out' };
   const STYLE_NAMES = { party: 'Party', chill: 'Chill', arcade: 'Arcade', funky: 'Funky', shuffle: 'Shuffle' };
   const STYLE_ORDER = Object.keys(STYLE_NAMES);
@@ -66,6 +67,7 @@
   };
   let pool = [];          // custom words: {id, text, diff, author, used}
   let bankUsed = new Set();
+  let recentBank = [];    // built-in words offered in the last few turns
   let nextWordId = 1;
   const surface = new DN.Surface($('drawing'));
 
@@ -348,6 +350,11 @@
       if (i >= 0) settings.categories.splice(i, 1); else settings.categories.push(s.toggleCategory);
     }
     FX.setAnnouncer(settings.announcer);
+    if (s.voice && FX.VOICES[s.voice]) {
+      settings.voice = s.voice;
+      FX.setVoice(s.voice);
+      if (settings.announcer) FX.say(s.voice === 'shuffle' ? 'Surprise! A different voice every time.' : 'Hello everyone! I\'ll be your announcer tonight.', 0, { flair: true });
+    }
     if (s.adult === true) settings.filter = false;   // adult mode turns the family-friendly filter off
     if (s.filter === true) settings.adult = false;
     saveSettings();
@@ -488,7 +495,7 @@
     game.round = 0;
     game.finalInfo = null;
     game.guessed = new Map();
-    bankUsed = new Set();
+    bankUsed = new Set(); recentBank = [];
     pool = [];
     scoreOrder = [];
     game.gallery = [];
@@ -566,16 +573,25 @@
   function pickChoices(d) {
     const out = [];
     const guessers = connectedPlayers().filter((p) => p.pid !== d.pid);
-    const takeCustom = (diff) => {
+    const takeCustom = (diff, allowSeen) => {
       const c = pool.filter((w) => !w.used && (!diff || w.diff === diff) && out.indexOf(w) < 0 &&
         (game.drawOwn ? w.author === d.pid
           // Never your own word, and never one whose writer would be the only person able to guess it.
           : w.author !== d.pid && !(guessers.length === 1 && guessers[0].pid === w.author)));
-      return c.length ? c[Math.floor(Math.random() * c.length)] : null;
+      // Words another player has already seen as a choice would give the answer away: use fresh ones first.
+      const seenByOther = (w) => w.seenBy && Array.from(w.seenBy).some((pid) => pid !== d.pid);
+      const fresh = c.filter((w) => !seenByOther(w));
+      const from = fresh.length ? fresh : allowSeen ? c : [];
+      return from.length ? from[Math.floor(Math.random() * from.length)] : null;
     };
     const takeBank = (diff) => {
-      let options = bankList(diff).filter((t) => !bankUsed.has(t) && !out.some((w) => w.text === t));
-      if (!options.length && settings.adult) options = WORDBANK.WORDS[diff].filter((t) => !bankUsed.has(t) && !out.some((w) => w.text === t));
+      const notOut = (t) => !out.some((w) => w.text === t);
+      let options = bankList(diff).filter((t) => !bankUsed.has(t) && notOut(t));
+      if (!options.length) {
+        // Every word in this list has been shown: start it again, but never with anything from the last few turns.
+        bankList(diff).forEach((t) => { if (recentBank.indexOf(t) < 0) bankUsed.delete(t); });
+        options = bankList(diff).filter((t) => !bankUsed.has(t) && notOut(t));
+      }
       if (!options.length) return null;
       const t = options[Math.floor(Math.random() * options.length)];
       return { id: 'b' + (nextWordId++), text: t, diff, author: null, bank: true };
@@ -586,9 +602,16 @@
         if (settings.wordMode === 'mix' && Math.random() < 0.4) w = takeBank(diff);
         w = w || takeCustom(diff) || (settings.wordMode === 'ours' ? takeCustom(null) : null);
       }
-      w = w || takeBank(diff) || takeBank('medium') || takeBank('easy');
+      // A built-in word beats one of ours that someone else has already seen; a seen one is the last resort.
+      w = w || takeBank(diff) || takeBank('medium') || takeBank('easy') || (game.usingOwnWords ? takeCustom(diff, true) || takeCustom(null, true) : null);
       if (w) out.push(w);
     });
+    // Everything offered counts as seen, picked or not, so it can't turn up for the next player.
+    out.forEach((w) => {
+      if (w.bank) { bankUsed.add(w.text); recentBank.push(w.text); }
+      else { (w.seenBy = w.seenBy || new Set()).add(d.pid); }
+    });
+    if (recentBank.length > 30) recentBank.splice(0, recentBank.length - 30);
     return out.sort((a, b) => DIFFS.indexOf(a.diff) - DIFFS.indexOf(b.diff));
   }
 
@@ -1647,6 +1670,7 @@
       if (boardOpen) items.push({ label: '✕ Close the leaderboard', act: () => { closeMenu(); closeBoard(); } });
       else items.push({ label: '📊 Leaderboard', act: () => { closeMenu(); openBoard(); } });
       items.push({ label: '🗣️ Announcer: ' + (settings.announcer ? 'On' : 'Off'), act: () => { applySettings({ announcer: !settings.announcer }); renderTvMenu(); } });
+      if (settings.announcer) items.push({ label: '🎙️ Voice: ' + FX.VOICES[settings.voice].e + ' ' + FX.VOICES[settings.voice].name, act: () => { const ids = Object.keys(FX.VOICES); applySettings({ voice: ids[(ids.indexOf(settings.voice) + 1) % ids.length] }); renderTvMenu(); } });
     }
     if (ph === 'final') {
       if (game.gallery.length) items.push({ label: game.galleryOpen ? '🏆 Back to the scores' : '🖼 Show the gallery', act: () => { closeMenu(); if (game.galleryOpen) closeGallery(); else openGallery(0); } });

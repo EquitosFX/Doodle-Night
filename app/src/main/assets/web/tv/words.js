@@ -69,7 +69,12 @@
       toilet roll, condom, beer, wine, shots, hangover, kiss, snog, hickey, love bite, sexy, naked,
       skinny dipping, lingerie, strip, stripper, tequila, vodka, burp, booze, pint, kebab at 3am, pole dance,
       handcuffs, whip, sex, dildo, tits, arse, dick, balls, knob, bollocks, shag, horny, butt plug, lube,
-      smooch, flirt, cheeky bum, bikini, mankini, hot tub, sauna, spank, moan, bed`),
+      smooch, flirt, cheeky bum, bikini, mankini, hot tub, sauna, spank, moan, bed,
+      cock, cum, jizz, spunk, wank, wanker, tosser, twat, bellend, knobhead, shit, crap, piss, pissed, fanny, minge, muff,
+ bush, pubes, todger, ballsack, nutsack, boner, stiffy, bum hole, arsehole, sphincter, skid mark, sex doll, strap-on, nipple clamps,
+ gimp, orgy, milf, porn, sperm, erection, scrotum, foreskin, flaps, clunge, wang, schlong, dong, cooch, jugs, melons, baps, norks,
+ queef, sharted, bum fluff, cock ring, fleshlight, vagina, penis, testicles, bukkake, blowie, rimming, fingering, horny goat,
+ piss up, shitfaced, puke, nob, bum sex, sex swing, spit, slut drop, booty, thrust`),
     medium: list(`walk of shame, one night stand, booty call, morning after, lap dance, strip poker, beer goggles,
       drunk text, dirty dancing, stag do, hen party, sugar daddy, cougar, toy boy, sex toy, vibrator, love handles,
       muffin top, beer belly, camel toe, moose knuckle, builder's bum, wardrobe malfunction, brazilian wax,
@@ -77,7 +82,15 @@
       seven minutes in heaven, quickie, kinky, foreplay, orgasm, fake orgasm, bum crack, wedgie, streaker,
       mile high club, pole dancer, chippendales, tinder date, dick pic, nudes, sexting, porn star, blow job,
       hand job, 69, doggy style, missionary, cowgirl, spooning, safe word, gimp suit, nipple tassels,
-      edible underwear, fluffy handcuffs, sexy nurse, french kiss, hangover cure, pub crawl, jägerbomb, drinking game`),
+      edible underwear, fluffy handcuffs, sexy nurse, french kiss, hangover cure, pub crawl, jägerbomb, drinking game,
+      golden shower, glory hole, rim job, tea bagging, deep throat, reverse cowgirl, pegging, motorboating, money shot,
+ nip slip, brewer's droop, morning glory, shower sex, sex dungeon, sex tape, dogging, peep show, cam girl, onlyfans,
+ sugar baby, sloppy seconds, nipple piercing, prince albert, vajazzle, back sack and crack, man boobs, landing strip,
+ arse slap, spit roast, circle jerk, crusty sock, follow through, shit yourself, ring sting, curry farts, beer shits,
+ pissing in the shower, wet patch, wank bank, love eggs, anal beads, jelly dildo, vibrating knickers, cock pump,
+ penis pump, inflatable sex doll, rubber gimp, bondage, gag ball, spanking paddle, sex on a trampoline, quickie in a toilet,
+ strip club, stripper pole, bum dial, nudist camp, naked yoga, saggy balls, saggy boobs, hairy bum crack, swamp ass,
+ ball sweat, pube on the soap, period pants, porn stash, walk-in wardrobe sex, flashing, mooning, streaking at football`),
     hard: list(`fifty shades of grey, netflix and chill, morning wood, blue balls, the birds and the bees,
       wet dream, premature ejaculation, performance anxiety, erectile dysfunction, walk-in on your parents,
       caught with your pants down, coming out of the closet, the big O, playing hard to get, friend zone,
@@ -85,7 +98,15 @@
       sex dungeon, swingers party, open relationship, size matters, below the belt, getting lucky, back door,
       happy ending, wandering hands, sloppy seconds, kiss and tell, shotgun wedding, drunk dial, beer pong,
       body shots, tequila sunrise, puking in a taxi, losing your virginity, the morning after pill, pregnancy test,
-      dirty talk, role play, safe sex, glory hole, golden shower, rusty trombone, dutch oven, smelly fart in a lift`)
+      dirty talk, role play, safe sex, glory hole, golden shower, rusty trombone, dutch oven, smelly fart in a lift,
+      accidental dick pic to your mum, caught wanking, sex in a public toilet, stuck in the sex swing, shagging in a tent,
+ explosive diarrhoea, shit the bed, pissed on the night bus, vomit in the taxi, threesome gone wrong, swingers' car keys,
+ caught on the kiss cam, a stag do in amsterdam, red light district, morning after regret, sex noises through the wall,
+ the neighbours shagging, a sex toy in your nan's drawer, finding your dad's porn, condom on a cucumber, the clap,
+ crabs, a queef in yoga class, a fart during sex, spitting out the shot, hungover sex, an orgy at the office party,
+ pulling at a funeral, shagging in the sea, dirty weekend in blackpool, getting off with your ex, sex on the kitchen table,
+ a wet fart, shitting in the woods, cock in a box, banana in a condom, a boner on the bus, a wank in the shower,
+ premature celebration, fifty shades of brown, the walk of shame home in heels, rolling out of a hedge at 4am`)
   };
 
   // Themed categories the host can pick from (the general bank is "Everything").
@@ -155,7 +176,14 @@
     a bum stuck in a cat flap, a hot tub full of strangers, Cupid with a hangover, a kebab at 3am, an office party disaster,
     a wardrobe malfunction, a cougar on the prowl, fifty shades of beige, a sex toy in airport security, a horny unicorn,
     a skinny dip caught by the police, a mankini on a hairy man, a builder's bum, a drunk karaoke legend, a cheeky bum pinch,
-    a fart in a lift, the morning after, a pub crawl zombie, a hickey at a job interview`);
+    a fart in a lift, the morning after, a pub crawl zombie, a hickey at a job interview,
+    a willy waving at a wedding, a dildo in a dishwasher, a sex swing in a garden centre, a stripper on a mobility scooter,
+    a nudist at a barbecue, a gimp at a parents' evening, a golden shower in a garden, a flasher at the North Pole,
+    a vibrator stuck on a train, a shagging tortoise, a horny octopus, a cock-shaped cake, a boob job gone wrong,
+    a drunk vicar, a booty call to the wrong number, your nan at a strip club, Santa's sex dungeon, a camel toe in a wetsuit,
+    a hairy arse in a hot tub, a wank sock on a radiator, a condom balloon animal, a porn star's day off,
+    an orgy of garden gnomes, a queef in a library, the clap clinic waiting room, a dogging spot at the services,
+    a shit in a hedge, a moonie at a funeral, explosive farts on a first date, a boner in a swimming pool`);
 
   // A short list of words not allowed when the swear filter is on (matched as whole words).
   const BLOCKED = list(`fuck, fucking, fucker, shit, shite, bitch, bastard, cunt, wanker, twat, dick, cock, prick,

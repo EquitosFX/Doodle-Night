@@ -8,6 +8,8 @@
   const av = (p, size) => DN.avatarSVG(DN.PLAYER_COLOURS[p.colour], p.face, size, p.hat, p.extra, p.photoV ? photos[p.pid] : '');
   const DIFF_LABEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
   const LEVELS = ['Off', 'Low', 'Medium', 'High'];
+  const VOICE_NAMES = [['host', '🎤 Game show host'], ['butler', '🎩 Posh butler'], ['trailer', '🎬 Movie trailer'], ['chipmunk', '🐿️ Chipmunk'],
+    ['robot', '🤖 Robot'], ['nan', '👵 Your nan'], ['aussie', '🦘 Aussie'], ['yank', '🗽 American'], ['hyper', '⚡ Hyper'], ['sleepy', '😴 Sleepy'], ['shuffle', '🔀 Surprise me']];
   const CAT_NAMES = { animals: '🐾 Animals', food: '🍕 Food & drink', home: '🏠 Around the house', fantasy: '🧙 Fairy tales', sport: '⚽ Sport & hobbies', jobs: '👩‍🚒 Jobs & people', places: '🗺️ Places & travel', christmas: '🎄 Christmas', british: '🇬🇧 Very British', actions: '🤸 Actions' };
 
   /* ---------------- Identity (kept so a dropped phone rejoins as the same player) ---------------- */
@@ -1044,6 +1046,8 @@
       toggle('filter', '🧼 Family-friendly filter', st.filter) +
       toggle('adult', '🔞 Adult mode: rude words, no filter', st.adult) +
       toggle('announcer', '🗣️ Announcer voice on the TV', st.announcer) +
+      (st.announcer ? '<div class="sheet-title">Announcer voice <small>(tap to hear it on the TV)</small></div><div class="cats">' +
+        VOICE_NAMES.map(([k, n]) => '<button class="cat' + ((st.voice || 'host') === k ? ' sel' : '') + '" data-voice="' + k + '">' + n + '</button>').join('') + '</div>' : '') +
       '<p class="sheet-note">Points go ×2 in round 2 and ×3 from round 3 onwards. With 3 or more players, someone else draws your words. With 2, you each draw your own. Adult mode swaps the built-in words and 🎲 ideas for rude ones.</p>' +
       '<button class="sheet-btn close" data-a="close">Done</button>';
     $('sheet').classList.remove('hidden');
@@ -1055,6 +1059,7 @@
     if (e.target.closest('a.md-save')) return;
     const b = e.target.closest('button');
     if (!b) return;
+    if (sheetMode === 'settings' && b.dataset.voice) { send({ t: 'settings', s: { voice: b.dataset.voice } }); buzz(10); return; }
     if (sheetMode === 'settings' && b.dataset.cat) { send({ t: 'settings', s: { toggleCategory: b.dataset.cat } }); buzz(10); return; }
     if (sheetMode === 'settings' && b.closest('[data-k]')) {
       const k = b.closest('[data-k]').dataset.k;

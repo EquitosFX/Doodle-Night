@@ -90,3 +90,9 @@ Signing uses the fixed key in `app/debug.keystore` (password `android`), so upda
 - **Hall of Fame** – the best drawing of each game is saved on the TV. The host can open it from their phone.
 - **Leaderboard and player stats** – wins, games, best score, correct guesses and hearts are remembered on the TV for each player.
 - **Announcer** – the Shield's text-to-speech reads out turns, the answer, round banners and the winner. You can turn it off in settings.
+
+## Build 11
+
+- **No word repeats** – every built-in word shown as a choice counts as used, picked or not. A player's own word that someone else has already seen is only used when nothing else is left.
+- **Ruder adult mode** – about 360 adult words (up from 176) and 72 rude prompts.
+- **Announcer voices** – 10 characters (game show host, posh butler, movie trailer, chipmunk, robot, your nan, Aussie, American, hyper, sleepy) or Surprise me. Each uses a different installed voice, accent, pitch and speed, plus its own catchphrases.

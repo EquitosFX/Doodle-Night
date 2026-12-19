@@ -83,6 +83,7 @@ const shot = async (page, name) => page.screenshot({ path: OUT + '/' + name + '.
     await dp.waitForSelector('#scrPick:not(.hidden) .pick-card', { timeout: 5000 });
     if (!firstTurnShots) { await shot(dp, '07-phone-pick'); await shot(tv, '08-tv-choosing'); }
     const cards = await dp.$$eval('.pick-card', (els) => els.map((e) => ({ id: e.dataset.id, word: e.querySelector('.pc-word').textContent, diff: e.className })));
+    { global.__offered = global.__offered || []; const seen = new Set(global.__offered); cards.forEach((c) => { if (seen.has(c.word)) console.log('REPEATED OFFER:', c.word); }); cards.forEach((c) => global.__offered.push(c.word)); console.log('offered:', cards.map((c) => c.word).join(' / ')); }
     // Pick the hardest card.
     await dp.click('.pick-card:last-child');
     await dp.waitForSelector('#scrDraw:not(.hidden)', { timeout: 6000 });

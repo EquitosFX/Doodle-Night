@@ -338,21 +338,48 @@
     try { if (window.AndroidTV && AndroidTV.stopSpeaking) AndroidTV.stopSpeaking(); } catch (e) { /* ignore */ }
     try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { /* ignore */ }
   }
-  function say(text, delayMs) {
+  // Announcer characters: an accent, which installed voice to use, pitch, speed and a few catchphrases.
+  const VOICES = {
+    host:     { name: 'Game show host', e: '🎤', lang: 'en-GB', v: 0, pitch: 1.08, rate: 1.05, pre: [] },
+    butler:   { name: 'Posh butler',    e: '🎩', lang: 'en-GB', v: 1, pitch: 0.78, rate: 0.86, pre: ['Ahem.', 'If I may.', 'Very good.', 'Splendid.'] },
+    trailer:  { name: 'Movie trailer',  e: '🎬', lang: 'en-US', v: 0, pitch: 0.5,  rate: 0.8,  pre: ['In a world...', 'This winter...', 'Coming soon...'] },
+    chipmunk: { name: 'Chipmunk',       e: '🐿️', lang: 'en-GB', v: 2, pitch: 2.0,  rate: 1.35, pre: ['Wheee!', 'Ooh ooh!'] },
+    robot:    { name: 'Robot',          e: '🤖', lang: 'en-US', v: 1, pitch: 0.35, rate: 0.78, pre: ['Beep boop.', 'Processing.', 'Calculating.'] },
+    nan:      { name: 'Your nan',       e: '👵', lang: 'en-GB', v: 3, pitch: 1.35, rate: 0.75, pre: ['Ooh, lovely.', 'Ooh, I say.', 'Bless.'] },
+    aussie:   { name: 'Aussie',         e: '🦘', lang: 'en-AU', v: 0, pitch: 1.0,  rate: 1.1,  pre: ['Crikey!', 'Strewth!', 'Fair dinkum!'] },
+    yank:     { name: 'American',       e: '🗽', lang: 'en-US', v: 2, pitch: 1.05, rate: 1.12, pre: ['Alright folks!', 'Oh boy!', 'Awesome!'] },
+    hyper:    { name: 'Hyper',          e: '⚡', lang: 'en-US', v: 3, pitch: 1.45, rate: 1.5,  pre: ['Oh my gosh!', 'No way!', 'Yesss!'] },
+    sleepy:   { name: 'Sleepy',         e: '😴', lang: 'en-GB', v: 1, pitch: 0.72, rate: 0.6,  pre: ['Mmm...', 'Oh... right...', 'Hmm...'] },
+    shuffle:  { name: 'Surprise me',    e: '🔀' }
+  };
+  const VOICE_IDS = Object.keys(VOICES).filter((k) => k !== 'shuffle');
+  let voiceId = 'host';
+  function setVoice(id) { if (VOICES[id]) voiceId = id; }
+
+  function say(text, delayMs, opts) {
     if (!announcer || !text) return;
     const go = () => {
       if (appHidden) return;
-      try { if (window.AndroidTV && AndroidTV.speak && AndroidTV.speak(text)) return; } catch (e) { /* fall through */ }
+      const id = voiceId === 'shuffle' ? VOICE_IDS[Math.floor(Math.random() * VOICE_IDS.length)] : voiceId;
+      const vc = VOICES[id] || VOICES.host;
+      let line = text;
+      if (vc.pre.length && ((opts && opts.flair) || Math.random() < 0.3)) line = vc.pre[Math.floor(Math.random() * vc.pre.length)] + ' ' + text;
+      try {
+        if (window.AndroidTV && AndroidTV.speakAs && AndroidTV.speakAs(line, vc.lang, vc.v, vc.pitch, vc.rate)) return;
+        if (window.AndroidTV && AndroidTV.speak && AndroidTV.speak(line)) return;
+      } catch (e) { /* fall through */ }
       try {
         if (!window.speechSynthesis) return;
         speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'en-GB'; u.rate = 1.05; u.pitch = 1.05;
+        const u = new SpeechSynthesisUtterance(line);
+        u.lang = vc.lang; u.rate = vc.rate; u.pitch = Math.min(2, vc.pitch);
+        const vs = speechSynthesis.getVoices().filter((x) => x.lang.replace('_', '-').toLowerCase() === vc.lang.toLowerCase());
+        if (vs.length) u.voice = vs[vc.v % vs.length];
         speechSynthesis.speak(u);
       } catch (e) { /* no voice available */ }
     };
     if (delayMs) setTimeout(go, delayMs); else go();
   }
 
-  global.FX = { say, setAnnouncer, hush, floatAt, setMusicStyle, setAppHidden, play, setVolumes, setMusic, setDuck, confetti, curtain, floatReaction };
+  global.FX = { say, setVoice, VOICES, setAnnouncer, hush, floatAt, setMusicStyle, setAppHidden, play, setVolumes, setMusic, setDuck, confetti, curtain, floatReaction };
 })(window);

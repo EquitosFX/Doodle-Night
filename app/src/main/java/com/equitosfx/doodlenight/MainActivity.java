@@ -202,6 +202,37 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    private final java.util.Map<String, java.util.List<android.speech.tts.Voice>> voiceCache = new java.util.HashMap<>();
+
+    /** Installed (offline first) voices for one accent, sorted so the numbering stays the same. */
+    private java.util.List<android.speech.tts.Voice> voicesFor(String lang) {
+        java.util.List<android.speech.tts.Voice> cached = voiceCache.get(lang);
+        if (cached != null) return cached;
+        java.util.List<android.speech.tts.Voice> out = new java.util.ArrayList<>();
+        try {
+            java.util.Set<android.speech.tts.Voice> all = tts == null ? null : tts.getVoices();
+            if (all != null) {
+                for (android.speech.tts.Voice v : all) {
+                    if (v.getLocale() == null || !v.getLocale().toLanguageTag().equalsIgnoreCase(lang)) continue;
+                    if (v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+                    out.add(v);
+                }
+                out.sort((a, c) -> {
+                    if (a.isNetworkConnectionRequired() != c.isNetworkConnectionRequired()) return a.isNetworkConnectionRequired() ? 1 : -1;
+                    return a.getName().compareTo(c.getName());
+                });
+            }
+        } catch (Exception e) { /* engine without voice support */ }
+        if (!out.isEmpty()) voiceCache.put(lang, out);
+        return out;
+    }
+
+    private android.speech.tts.Voice pickVoice(String lang, int idx) {
+        java.util.List<android.speech.tts.Voice> list = voicesFor(lang);
+        if (list.isEmpty()) return null;
+        return list.get(Math.abs(idx) % list.size());
+    }
+
     /** Called from the TV page. */
     private final class Bridge {
         @JavascriptInterface
@@ -214,6 +245,36 @@ public class MainActivity extends Activity {
             if (!ttsReady || tts == null || text == null) return false;
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "dn");
             return true;
+        }
+
+        /** Speaks with a chosen accent, voice number, pitch and speed (the announcer characters). */
+        @JavascriptInterface
+        public boolean speakAs(String text, String lang, int voiceIdx, float pitch, float rate) {
+            if (!ttsReady || tts == null || text == null) return false;
+            try {
+                android.speech.tts.Voice v = pickVoice(lang, voiceIdx);
+                if (v != null) tts.setVoice(v);
+                else {
+                    int r = tts.setLanguage(Locale.forLanguageTag(lang));
+                    if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts.setLanguage(Locale.UK);
+                }
+                tts.setPitch(Math.max(0.3f, Math.min(2.5f, pitch)));
+                tts.setSpeechRate(Math.max(0.4f, Math.min(2.5f, rate)));
+            } catch (Exception e) { /* keep the current voice */ }
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "dn");
+            return true;
+        }
+
+        /** How many installed voices there are for each English accent, e.g. {"en-GB":4,"en-US":6}. */
+        @JavascriptInterface
+        public String voices() {
+            StringBuilder b = new StringBuilder("{");
+            String[] langs = {"en-GB", "en-US", "en-AU", "en-IN"};
+            for (int i = 0; i < langs.length; i++) {
+                if (i > 0) b.append(',');
+                b.append('"').append(langs[i]).append("\":").append(voicesFor(langs[i]).size());
+            }
+            return b.append('}').toString();
         }
 
         @JavascriptInterface
